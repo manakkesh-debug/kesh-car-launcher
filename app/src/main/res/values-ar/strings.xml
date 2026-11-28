@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name" translatable="false">Kesh Car</string>
+  <string name="car_label">BAIC MOTOR</string>
+  <string name="car_default_name">Beijing U5 Plus</string>
+  <string name="car_default_details">1.5L · CVT</string>
+  <string name="car_edit">✎  تعديل</string>
+  <string name="car_edit_title">سيارتي</string>
+  <string name="car_name_hint">الاسم (مثال: Beijing U5 Plus)</string>
+  <string name="car_details_hint">التفاصيل (مثال: BAIC · 2024 · أحمر)</string>
+  <string name="car_choose_photo">اختيار صورة</string>
+  <string name="car_remove_photo">إزالة الصورة</string>
+  <string name="car_quick_controls">التحكم السريع بالسيارة</string>
+  <string name="car_ac">المكيف</string>
+  <string name="car_ac_sub">التحكم بالمناخ</string>
+  <string name="car_settings">إعدادات السيارة</string>
+  <string name="car_settings_sub">خصائص المركبة</string>
+  <string name="car_music">موسيقى السيارة</string>
+  <string name="car_music_sub">مشغل BAIC</string>
+  <string name="car_connect">BAIC Connect</string>
+  <string name="car_connect_sub">نظام السيارة</string>
+  <string name="car_app_not_found">%s غير متوفر على هذا النظام</string>
+  <string name="all_apps">جميع التطبيقات</string>
+  <string name="choose_shortcut_app">اختر تطبيق للاختصار</string>
+  <string name="remove_shortcut">إزالة الاختصار</string>
+  <string name="close">إغلاق</string>
+  <string name="save">حفظ</string>
+  <string name="cancel">إلغاء</string>
+  <string name="trip">الرحلة</string>
+  <string name="driving">مدة القيادة</string>
+  <string name="top_speed">السرعة القصوى</string>
+  <string name="total">الإجمالي</string>
+  <string name="vehicle_data">بيانات السيارة</string>
+  <string name="where_to">إلى أين؟</string>
+  <string name="you_are_on">أنت في</string>
+  <string name="searching_gps">جاري البحث عن GPS…</string>
+</resources>

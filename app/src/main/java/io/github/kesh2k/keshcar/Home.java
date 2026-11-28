@@ -99,11 +99,11 @@ public class Home extends Activity {
    * are skipped when missing. A slot with nothing installed shows "+".
    */
   static final String[][][] DEFAULTS = {
-      {{"com.waze", null}},
-      {{"com.google.android.apps.maps", null}},
-      {{"com.google.android.youtube", null}, {"com.google.android.apps.youtube.music", null}},
-      {{"com.spotify.music", null}},
-      {{"com.jancar.radio", null}, {"com.syu.radio", null}, {"com.microntek.radio", null}, {"com.android.fmradio", null}},
+      {{"com.pateo.bjev.airconditioner", "com.pateo.bjev.airconditioner.activity.AirconditionActivity"}, {"com.waze", null}},
+      {{"com.google.android.apps.maps", null}, {"com.waze", null}},
+      {{"com.pateo.bjev.music", "com.pateo.bjev.music.MainActivity"}, {"com.google.android.youtube", null}, {"com.google.android.apps.youtube.music", null}, {"com.spotify.music", null}},
+      {{"com.pateo.bjev.settings", "com.pateo.bjev.settings.MainActivity"}, {"com.jancar.settings", null}},
+      {{"com.baic.infotainment", "com.baic.infotainment.MainActivity"}, {"com.jancar.radio", null}, {"com.syu.radio", null}, {"com.microntek.radio", null}, {"com.android.fmradio", null}},
       {{"com.jancar.bluetooth", "com.jancar.bluetooth.activity.MainActivity"}, {"com.syu.bt", null}, {"com.microntek.bluetooth", null},
           {"com.google.android.dialer", null}, {"com.android.dialer", null}},
   };
@@ -235,7 +235,7 @@ public class Home extends Activity {
     root.addView(glow(0x553B82F6, 600), glowLp(600, Gravity.BOTTOM | Gravity.START, -250, 250));
 
     LinearLayout main = new LinearLayout(this);
-    main.setPadding(dp(14), dp(14), dp(14), dp(14));
+    main.setPadding(dp(14), dp(14), dp(14), dp(72));
     root.addView(main, new FrameLayout.LayoutParams(-1, -1));
 
     main.addView(buildDock(), new LinearLayout.LayoutParams(dp(104), -1));
@@ -245,14 +245,14 @@ public class Home extends Activity {
 
     LinearLayout right = new LinearLayout(this);
     right.setOrientation(LinearLayout.VERTICAL);
-    LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(dp(470), -1);
+    LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(dp(490), -1);
     rp.leftMargin = dp(14);
     main.addView(right, rp);
     rightPanel = right;
     quick = glassBg(dp(26));
     quick.setOrientation(LinearLayout.HORIZONTAL);
     quick.setGravity(Gravity.CENTER);
-    right.addView(quick, new LinearLayout.LayoutParams(-1, dp(170)));
+    right.addView(quick, new LinearLayout.LayoutParams(-1, dp(150)));
     buildStatus();
     LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, 0, 1);
     mlp.topMargin = dp(14);
@@ -280,10 +280,8 @@ public class Home extends Activity {
   }
 
   /**
-   * Sizes the right panel from the real screen instead of fixed dp: on wide, short screens (e.g. 1600×720 at
-   * hdpi) the old 470 dp panel took more than half of the width and the music controls fell off the bottom.
-   * Auto = at most 470 dp and 25 % of the width; the quick tiles and the artwork shrink to fit the height, and on
-   * very short screens the artwork is hidden so the title and the buttons always show.
+   * Sizes the right panel from the real screen instead of fixed dp: on wide, short screens (e.g. 1920×720 at
+   * 160dpi mdpi) adapts width and accommodates bottom system bar padding.
    */
   void fitPanel() {
     if (root == null || rightPanel == null) return;
@@ -295,11 +293,11 @@ public class Home extends Activity {
       return;
     }
     rightPanel.setVisibility(View.VISIBLE);
-    int pw = panelSize == PANEL_AUTO ? Math.min(dp(470), Math.round(w * 0.25f)) : Math.round(w * panelSize / 100f);
+    int pw = panelSize == PANEL_AUTO ? Math.min(dp(500), Math.round(w * 0.26f)) : Math.round(w * panelSize / 100f);
     pw = Math.max(pw, dp(220));
-    int innerH = h - dp(28);
+    int innerH = h - dp(86);
     boolean shortScreen = innerH < dp(560);
-    int quickH = shortScreen ? dp(124) : dp(170);
+    int quickH = shortScreen ? dp(120) : dp(160);
     int mediaH = innerH - quickH - dp(14);
     boolean compact = mediaH < dp(330);
     mApp.setVisibility(compact ? View.GONE : View.VISIBLE);
@@ -515,15 +513,15 @@ public class Home extends Activity {
       final Paint sh = new Paint(Paint.ANTI_ALIAS_FLAG);
       @Override protected void onDraw(Canvas cv) {
         float w = getWidth(), h = getHeight();
-        sh.setShader(new android.graphics.RadialGradient(w * 0.55f, h / 2, w * 0.45f, 0xAA000000, 0x00000000, android.graphics.Shader.TileMode.CLAMP));
+        sh.setShader(new android.graphics.RadialGradient(w * 0.7f, h / 2, w * 0.35f, 0xAA000000, 0x00000000, android.graphics.Shader.TileMode.CLAMP));
         cv.save();
-        cv.scale(1f, h / w, w * 0.55f, h / 2);
-        cv.drawCircle(w * 0.55f, h / 2, w * 0.45f, sh);
+        cv.scale(1f, h / w, w * 0.7f, h / 2);
+        cv.drawCircle(w * 0.7f, h / 2, w * 0.35f, sh);
         cv.restore();
       }
     };
     FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(-1, dp(46), Gravity.BOTTOM);
-    fl.leftMargin = dp(40);
+    fl.leftMargin = dp(200);
     fl.rightMargin = 0;
     stage.addView(floor, fl);
     carImg = new ImageView(this);
@@ -533,6 +531,13 @@ public class Home extends Activity {
     FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(-1, -1, Gravity.BOTTOM | Gravity.END);
     cl.bottomMargin = dp(12);
     stage.addView(carImg, cl);
+
+    // Car quick controls panel on wide screens (eliminates dead spaces)
+    View carPanel = buildCarShortcutPanel();
+    FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(dp(440), -2, Gravity.CENTER_VERTICAL | Gravity.START);
+    pl.leftMargin = dp(8);
+    stage.addView(carPanel, pl);
+
     LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, 0, 1);
     sl.rightMargin = -dp(30);
     col.addView(stage, sl);
@@ -568,6 +573,97 @@ public class Home extends Activity {
 
   void updateCanChip() {
     if (canChip != null) canChip.setVisibility(launchIntent("com.can.activity", "com.can.ui.CanActivity") != null ? View.VISIBLE : View.GONE);
+  }
+
+  View buildCarShortcutPanel() {
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setPadding(dp(16), dp(12), dp(16), dp(12));
+    GradientDrawable bg = new GradientDrawable();
+    bg.setColor(0x330F172A);
+    bg.setCornerRadius(dp(20));
+    bg.setStroke(dp(1), 0x22FFFFFF);
+    box.setBackground(bg);
+
+    TextView title = text(12, MUTED, "sans-serif-medium");
+    title.setLetterSpacing(0.18f);
+    title.setText(R.string.car_quick_controls);
+    box.addView(title, new LinearLayout.LayoutParams(-1, -2));
+
+    LinearLayout r1 = new LinearLayout(this);
+    r1.setOrientation(LinearLayout.HORIZONTAL);
+    LinearLayout.LayoutParams r1p = new LinearLayout.LayoutParams(-1, -2);
+    r1p.topMargin = dp(10);
+    box.addView(r1, r1p);
+
+    View bAc = carActionCard(Glyph.AC, 0xFF0EA5E9, getString(R.string.car_ac), getString(R.string.car_ac_sub),
+        v -> openCarComponent("com.pateo.bjev.airconditioner", "com.pateo.bjev.airconditioner.activity.AirconditionActivity", getString(R.string.car_ac)));
+    r1.addView(bAc, new LinearLayout.LayoutParams(0, dp(68), 1));
+
+    View bSet = carActionCard(Glyph.GEAR, 0xFF6366F1, getString(R.string.car_settings), getString(R.string.car_settings_sub),
+        v -> openCarComponent("com.pateo.bjev.settings", "com.pateo.bjev.settings.MainActivity", getString(R.string.car_settings)));
+    LinearLayout.LayoutParams bSetLp = new LinearLayout.LayoutParams(0, dp(68), 1);
+    bSetLp.leftMargin = dp(10);
+    r1.addView(bSet, bSetLp);
+
+    LinearLayout r2 = new LinearLayout(this);
+    r2.setOrientation(LinearLayout.HORIZONTAL);
+    LinearLayout.LayoutParams r2p = new LinearLayout.LayoutParams(-1, -2);
+    r2p.topMargin = dp(10);
+    box.addView(r2, r2p);
+
+    View bMus = carActionCard(Glyph.MUSIC, 0xFFEC4899, getString(R.string.car_music), getString(R.string.car_music_sub),
+        v -> openCarComponent("com.pateo.bjev.music", "com.pateo.bjev.music.MainActivity", getString(R.string.car_music)));
+    r2.addView(bMus, new LinearLayout.LayoutParams(0, dp(68), 1));
+
+    View bCon = carActionCard(Glyph.CAR, 0xFF10B981, getString(R.string.car_connect), getString(R.string.car_connect_sub),
+        v -> openCarComponent("com.baic.infotainment", "com.baic.infotainment.MainActivity", getString(R.string.car_connect)));
+    LinearLayout.LayoutParams bConLp = new LinearLayout.LayoutParams(0, dp(68), 1);
+    bConLp.leftMargin = dp(10);
+    r2.addView(bCon, bConLp);
+
+    return box;
+  }
+
+  View carActionCard(int glyphKind, int accentColor, String title, String subtitle, View.OnClickListener action) {
+    LinearLayout c = new LinearLayout(this);
+    c.setOrientation(LinearLayout.HORIZONTAL);
+    c.setGravity(Gravity.CENTER_VERTICAL);
+    c.setPadding(dp(12), dp(8), dp(12), dp(8));
+    GradientDrawable cb = new GradientDrawable();
+    cb.setColor(0x28FFFFFF);
+    cb.setCornerRadius(dp(14));
+    c.setBackground(cb);
+
+    ImageView iv = new ImageView(this);
+    GradientDrawable ib = new GradientDrawable();
+    ib.setShape(GradientDrawable.OVAL);
+    ib.setColor(accentColor);
+    iv.setBackground(ib);
+    iv.setImageDrawable(new Glyph(glyphKind));
+    iv.setPadding(dp(10), dp(10), dp(10), dp(10));
+    c.addView(iv, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+    LinearLayout texts = new LinearLayout(this);
+    texts.setOrientation(LinearLayout.VERTICAL);
+    texts.setPadding(dp(10), 0, 0, 0);
+
+    TextView t = text(15, TXT, "sans-serif-medium");
+    t.setText(title);
+    t.setSingleLine(true);
+    t.setEllipsize(TextUtils.TruncateAt.END);
+    texts.addView(t);
+
+    TextView s = text(11, MUTED, "sans-serif");
+    s.setText(subtitle);
+    s.setSingleLine(true);
+    s.setEllipsize(TextUtils.TruncateAt.END);
+    texts.addView(s);
+
+    c.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+    c.setOnClickListener(action);
+    press(c);
+    return c;
   }
 
   /** Small rounded "glass" button. */
@@ -1188,7 +1284,7 @@ public class Home extends Activity {
     drawer.setOnClickListener(v -> closeDrawer());
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(LinearLayout.VERTICAL);
-    box.setPadding(dp(36), dp(24), dp(36), dp(16));
+    box.setPadding(dp(36), dp(24), dp(36), dp(76));
     drawer.addView(box, new FrameLayout.LayoutParams(-1, -1));
     LinearLayout head = new LinearLayout(this);
     head.setGravity(Gravity.CENTER_VERTICAL);
@@ -2309,7 +2405,7 @@ public class Home extends Activity {
 
   /** Quick-tile icons, drawn in code. */
   static class Glyph extends Shape {
-    static final int WIFI = 0, BT = 1, SUN = 2, CLOUD = 3, RAIN = 4;
+    static final int WIFI = 0, BT = 1, SUN = 2, CLOUD = 3, RAIN = 4, AC = 5, GEAR = 6, MUSIC = 7, CAR = 8;
     int kind;
     boolean off;
     Glyph(int k) { kind = k; }
@@ -2350,6 +2446,57 @@ public class Home extends Activity {
           double a = Math.PI / 4 * i;
           c.drawLine(cx + (float) Math.cos(a) * w * 0.32f, cy + (float) Math.sin(a) * w * 0.32f, cx + (float) Math.cos(a) * w * 0.45f, cy + (float) Math.sin(a) * w * 0.45f, p);
         }
+      } else if (kind == AC) {
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(w * 0.08f);
+        float cx = x + w / 2, cy = y + h / 2, r = w * 0.36f;
+        for (int i = 0; i < 3; i++) {
+          double a = Math.PI / 3 * i;
+          float dx = (float) Math.cos(a) * r, dy = (float) Math.sin(a) * r;
+          c.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, p);
+          float px1 = cx + dx * 0.65f, py1 = cy + dy * 0.65f;
+          float px2 = cx - dx * 0.65f, py2 = cy - dy * 0.65f;
+          c.drawLine(px1, py1, px1 - dy * 0.35f, py1 + dx * 0.35f, p);
+          c.drawLine(px1, py1, px1 + dy * 0.35f, py1 - dx * 0.35f, p);
+          c.drawLine(px2, py2, px2 - dy * 0.35f, py2 + dx * 0.35f, p);
+          c.drawLine(px2, py2, px2 + dy * 0.35f, py2 - dx * 0.35f, p);
+        }
+        p.setStyle(Paint.Style.FILL);
+        c.drawCircle(cx, cy, w * 0.09f, p);
+      } else if (kind == GEAR) {
+        float cx = x + w / 2, cy = y + h / 2;
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(w * 0.14f);
+        c.drawCircle(cx, cy, w * 0.22f, p);
+        p.setStrokeWidth(w * 0.1f);
+        for (int i = 0; i < 6; i++) {
+          double a = Math.PI / 3 * i;
+          c.drawLine(cx + (float) Math.cos(a) * w * 0.22f, cy + (float) Math.sin(a) * w * 0.22f,
+                     cx + (float) Math.cos(a) * w * 0.38f, cy + (float) Math.sin(a) * w * 0.38f, p);
+        }
+      } else if (kind == MUSIC) {
+        p.setStyle(Paint.Style.FILL);
+        c.drawCircle(x + w * 0.32f, y + h * 0.72f, w * 0.13f, p);
+        c.drawCircle(x + w * 0.72f, y + h * 0.62f, w * 0.13f, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(w * 0.08f);
+        c.drawLine(x + w * 0.43f, y + h * 0.72f, x + w * 0.43f, y + h * 0.28f, p);
+        c.drawLine(x + w * 0.83f, y + h * 0.62f, x + w * 0.83f, y + h * 0.18f, p);
+        p.setStrokeWidth(w * 0.11f);
+        c.drawLine(x + w * 0.43f, y + h * 0.24f, x + w * 0.83f, y + h * 0.14f, p);
+      } else if (kind == CAR) {
+        p.setStyle(Paint.Style.FILL);
+        Path cp = new Path();
+        cp.moveTo(x + w * 0.18f, y + h * 0.58f);
+        cp.lineTo(x + w * 0.28f, y + h * 0.36f);
+        cp.lineTo(x + w * 0.72f, y + h * 0.36f);
+        cp.lineTo(x + w * 0.82f, y + h * 0.58f);
+        cp.close();
+        c.drawPath(cp, p);
+        c.drawRoundRect(x + w * 0.12f, y + h * 0.56f, x + w * 0.88f, y + h * 0.74f, h * 0.08f, h * 0.08f, p);
+        p.setColor(0xFF1E1B4B);
+        c.drawCircle(x + w * 0.28f, y + h * 0.74f, w * 0.1f, p);
+        c.drawCircle(x + w * 0.72f, y + h * 0.74f, w * 0.1f, p);
       } else {
         p.setStyle(Paint.Style.FILL);
         float by = kind == RAIN ? y + h * 0.55f : y + h * 0.66f;
@@ -2728,7 +2875,50 @@ public class Home extends Activity {
 
   boolean open(String pkg, String act) {
     Intent i = launchIntent(pkg, act);
-    return i != null && start(i);
+    if (i != null && start(i)) return true;
+    if (pkg != null && act != null) return openCarComponent(pkg, act, null);
+    return false;
+  }
+
+  boolean openCarComponent(String pkg, String cls, String label) {
+    try {
+      Intent i = new Intent(Intent.ACTION_MAIN);
+      i.setComponent(new ComponentName(pkg, cls));
+      i.addCategory(Intent.CATEGORY_LAUNCHER);
+      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+      startActivity(i);
+      return true;
+    } catch (Exception e1) {
+      try {
+        Intent i2 = new Intent(Intent.ACTION_MAIN);
+        i2.setComponent(new ComponentName(pkg, cls));
+        i2.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        startActivity(i2);
+        return true;
+      } catch (Exception e2) {
+        try {
+          Intent i3 = new Intent();
+          i3.setComponent(new ComponentName(pkg, cls));
+          i3.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+          startActivity(i3);
+          return true;
+        } catch (Exception e3) {
+          try {
+            Intent i4 = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i4 != null) {
+              i4.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+              startActivity(i4);
+              return true;
+            }
+          } catch (Exception e4) {}
+          if (label != null) {
+            String msg = getString(R.string.car_app_not_found, label);
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+          }
+          return false;
+        }
+      }
+    }
   }
 
   boolean start(Intent i) {

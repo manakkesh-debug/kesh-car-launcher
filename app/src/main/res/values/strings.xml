@@ -68,8 +68,17 @@
   <string name="car_details_hint">Details (e.g. BAIC · 2024 · Red)</string>
   <string name="car_choose_photo">Choose photo</string>
   <string name="car_remove_photo">Remove photo</string>
-  <string name="car_no_gallery">No gallery or file manager app found</string>
-  <string name="car_photo_error">Could not load that image</string>
+  <!-- BAIC car shortcuts -->
+  <string name="car_quick_controls">CAR CONTROLS</string>
+  <string name="car_ac">AC</string>
+  <string name="car_ac_sub">Air conditioner</string>
+  <string name="car_settings">Car Settings</string>
+  <string name="car_settings_sub">Vehicle options</string>
+  <string name="car_music">Car Music</string>
+  <string name="car_music_sub">BAIC audio</string>
+  <string name="car_connect">BAIC Connect</string>
+  <string name="car_connect_sub">Infotainment</string>
+  <string name="car_app_not_found">%s is not available on this system</string>
   <string name="save">Save</string>
   <string name="cancel">Cancel</string>
   <string name="trip">TRIP</string>
