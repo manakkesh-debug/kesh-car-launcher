@@ -1,7 +1,6 @@
 package io.github.kesh2k.keshcar;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
@@ -13,16 +12,16 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.AssetFileDescriptor;
 import android.database.ContentObserver;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.RadialGradient;
 import android.graphics.RectF;
-import android.graphics.Shader;
+import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -31,6 +30,7 @@ import android.location.LocationListener;
 import android.location.LocationManager;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
+import android.media.MediaPlayer;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
@@ -48,6 +48,8 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -73,33 +75,41 @@ import java.util.Set;
 
 /**
  * Kesh Car: Modern Luxury Automotive Cockpit Launcher for BAIC Beijing U5 Plus
- * True Fullscreen 1920x720 @ 160dpi (Android 9 / SDK 28).
+ * True Fullscreen 1920x720 @ 160dpi with Fullscreen Video Background.
  */
 public class Home extends Activity implements LocationListener {
 
   static final int BG_COLOR = 0xFF0B0E14;
-  static final int CARD_BG = 0x38151A28;
-  static final int CARD_BORDER = 0x24FFFFFF;
+  static final int CARD_BG = 0x400B1220; // 75% transparent (25% opacity dark obsidian glass)
+  static final int CARD_BORDER = 0x35FFFFFF; // Subtle soft border
   static final int ACCENT_CYAN = 0xFF06B6D4;
   static final int ACCENT_BLUE = 0xFF38BDF8;
   static final int ACCENT_RED = 0xFFEF4444;
   static final int ACCENT_AMBER = 0xFFF59E0B;
   static final int ACCENT_GREEN = 0xFF10B981;
-  static final int TXT_PRIMARY = 0xFFF8FAFC;
-  static final int TXT_MUTED = 0x99CBD5E1;
+  static final int TXT_PRIMARY = 0xFFFFFFFF;
+  static final int TXT_MUTED = 0xFFCBD5E1;
 
   static float density = 1.0f;
 
   final Handler ui = new Handler(Looper.getMainLooper());
   SharedPreferences prefs;
 
-  // Root and dialog overlays
+  // Root and Video Background
   FrameLayout root;
+  ImageView fallbackBg;
+  TextureView textureView;
+  MediaPlayer mediaPlayer;
+  int videoWidth = 0;
+  int videoHeight = 0;
+  boolean isVideoPrepared = false;
+
+  // Dialog Overlays & Floating Mic Button
   FrameLayout drawerOverlay;
   FrameLayout volumeOverlay;
   ImageView floatingMicBtn;
 
-  // Top Bar elements
+  // Top Bar elements (Enlarged)
   TextView tvDate, tvTime, tvWifiStatus, tvBtStatus, tvVolStatus, tvBatteryStatus;
   ImageView ivWifi, ivBt, ivVol;
 
@@ -113,10 +123,6 @@ public class Home extends Activity implements LocationListener {
   TextView tvMirror0, tvMirror1, tvMirror2;
   ImageView ivMirror0, ivMirror1, ivMirror2;
 
-  // Hero Car elements
-  ImageView carImg;
-  HeroCarView heroCarView;
-
   // Music Player elements
   VinylDiscView vinylDisc;
   TextView tvSongTitle, tvSongArtist;
@@ -126,12 +132,6 @@ public class Home extends Activity implements LocationListener {
   MediaController mediaCtl;
   ComponentName listenerComp;
   boolean isPlaying = false;
-
-  // Odometer elements
-  TextView tvTotalDistance, tvTripDistance, tvTopSpeed;
-  float totalKm = 12450.0f;
-  float tripKm = 0.0f;
-  float maxSpeedKm = 0.0f;
 
   // AC detailed controls
   boolean acPower = true;
@@ -148,7 +148,6 @@ public class Home extends Activity implements LocationListener {
 
   // System managers
   LocationManager lm;
-  Location lastLoc;
   AudioManager am;
   WifiManager wm;
   BluetoothAdapter btAdapter;
@@ -201,9 +200,6 @@ public class Home extends Activity implements LocationListener {
 
     density = getResources().getDisplayMetrics().density;
     prefs = getSharedPreferences("kesh_car_prefs", MODE_PRIVATE);
-    totalKm = prefs.getFloat("total_km", 12450.0f);
-    tripKm = prefs.getFloat("trip_km", 0.0f);
-    maxSpeedKm = prefs.getFloat("max_speed_km", 0.0f);
     acPower = prefs.getBoolean("ac_power", true);
     acTemp = prefs.getFloat("ac_temp", 22.0f);
     acFan = prefs.getInt("ac_fan", 3);
@@ -223,7 +219,6 @@ public class Home extends Activity implements LocationListener {
     updateVolumeDisplay();
     updateClockAndDate();
     updateStatusNetwork();
-    updateOdometerViews();
     updateAcUi();
   }
 
@@ -231,10 +226,38 @@ public class Home extends Activity implements LocationListener {
   protected void onResume() {
     super.onResume();
     immersive();
+    if (mediaPlayer != null && isVideoPrepared) {
+      try {
+        mediaPlayer.start();
+      } catch (Exception ignored) {}
+    }
     updateVolumeDisplay();
     updateStatusNetwork();
     refreshMediaState();
     updateAcUi();
+  }
+
+  @Override
+  protected void onPause() {
+    super.onPause();
+    if (mediaPlayer != null && isVideoPrepared) {
+      try {
+        if (mediaPlayer.isPlaying()) mediaPlayer.pause();
+      } catch (Exception ignored) {}
+    }
+  }
+
+  @Override
+  protected void onDestroy() {
+    if (mediaPlayer != null) {
+      try {
+        mediaPlayer.stop();
+        mediaPlayer.reset();
+        mediaPlayer.release();
+      } catch (Exception ignored) {}
+      mediaPlayer = null;
+    }
+    super.onDestroy();
   }
 
   @Override
@@ -269,55 +292,137 @@ public class Home extends Activity implements LocationListener {
   }
 
   // --------------------------------------------------------------------------
-  // Master Layout Builder (100% Fullscreen, Weighted Distribution)
+  // Master Layout Builder (Full-Screen Video Layer + 75% Transparent UI)
   // --------------------------------------------------------------------------
 
   View buildDashboard() {
     root = new FrameLayout(this);
     root.setBackgroundColor(BG_COLOR);
 
-    // Dynamic background subtle ambient glow
-    View ambientGlow1 = createGlowView(0x2E06B6D4, dp(600));
-    FrameLayout.LayoutParams lpG1 = new FrameLayout.LayoutParams(dp(600), dp(600));
-    lpG1.gravity = Gravity.TOP | Gravity.START;
-    lpG1.leftMargin = -dp(200);
-    lpG1.topMargin = -dp(200);
-    root.addView(ambientGlow1, lpG1);
+    // 1. Fallback / Poster Layer (CenterCrop) to prevent black flash
+    fallbackBg = new ImageView(this);
+    fallbackBg.setImageResource(R.drawable.beijing_u5_plus);
+    fallbackBg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    root.addView(fallbackBg, new FrameLayout.LayoutParams(-1, -1));
 
-    View ambientGlow2 = createGlowView(0x2238BDF8, dp(600));
-    FrameLayout.LayoutParams lpG2 = new FrameLayout.LayoutParams(dp(600), dp(600));
-    lpG2.gravity = Gravity.BOTTOM | Gravity.END;
-    lpG2.rightMargin = -dp(180);
-    lpG2.bottomMargin = -dp(180);
-    root.addView(ambientGlow2, lpG2);
+    // 2. TextureView for Fullscreen Video Background
+    textureView = new TextureView(this);
+    textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+      @Override
+      public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
+        initVideoPlayer(new Surface(surface), width, height);
+      }
 
-    // Main layout container: True Fullscreen (No 72dp padding!)
+      @Override
+      public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
+        updateTextureViewTransform(width, height);
+      }
+
+      @Override
+      public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
+        if (mediaPlayer != null) {
+          try {
+            mediaPlayer.setSurface(null);
+          } catch (Exception ignored) {}
+        }
+        return true;
+      }
+
+      @Override
+      public void onSurfaceTextureUpdated(SurfaceTexture surface) {
+        // Video frames are rendering smoothly
+      }
+    });
+    root.addView(textureView, new FrameLayout.LayoutParams(-1, -1));
+
+    // 3. UI Container floating above the video with 75% Transparency
     LinearLayout main = new LinearLayout(this);
     main.setOrientation(LinearLayout.VERTICAL);
-    main.setPadding(dp(12), dp(6), dp(12), dp(6));
+    main.setPadding(dp(12), dp(8), dp(12), dp(8));
     root.addView(main, new FrameLayout.LayoutParams(-1, -1));
 
-    // 1. Top Bar (height: 44dp)
-    main.addView(buildTopBar(), new LinearLayout.LayoutParams(-1, dp(44)));
+    // Top Bar (Enlarged, height: 54dp)
+    main.addView(buildTopBar(), new LinearLayout.LayoutParams(-1, dp(54)));
 
-    // 2. Middle Row: Takes 100% remaining height via layout_weight = 1
+    // Middle Row (takes remaining height via layout_weight = 1.0f)
     LinearLayout middleRow = buildMiddleStageRow();
     LinearLayout.LayoutParams mrLp = new LinearLayout.LayoutParams(-1, 0, 1.0f);
-    mrLp.topMargin = dp(6);
-    mrLp.bottomMargin = dp(6);
+    mrLp.topMargin = dp(8);
+    mrLp.bottomMargin = dp(8);
     main.addView(middleRow, mrLp);
 
-    // 3. Bottom Dock Bar (height: 74dp)
+    // Bottom Dock Bar (height: 74dp)
     main.addView(buildBottomDockBar(), new LinearLayout.LayoutParams(-1, dp(74)));
 
-    // 4. Floating Circular Mic Button (Draggable, Touch Movable)
+    // 4. Floating Draggable Circular Mic Button
     buildFloatingMicButton();
 
     return root;
   }
 
   // --------------------------------------------------------------------------
-  // 1. Top Bar
+  // Full-Screen Video Background Engine (CenterCrop via Matrix)
+  // --------------------------------------------------------------------------
+
+  void initVideoPlayer(Surface surface, int width, int height) {
+    try {
+      if (mediaPlayer == null) {
+        mediaPlayer = new MediaPlayer();
+      } else {
+        mediaPlayer.reset();
+      }
+
+      mediaPlayer.setSurface(surface);
+      mediaPlayer.setVolume(0f, 0f); // Completely muted, no audio focus requested!
+      mediaPlayer.setLooping(true);  // Infinite seamless loop
+
+      AssetFileDescriptor afd = getResources().openRawResourceFd(R.raw.car_bg);
+      if (afd != null) {
+        mediaPlayer.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+        afd.close();
+      }
+
+      mediaPlayer.setOnPreparedListener(mp -> {
+        isVideoPrepared = true;
+        videoWidth = mp.getVideoWidth();
+        videoHeight = mp.getVideoHeight();
+        updateTextureViewTransform(textureView.getWidth(), textureView.getHeight());
+        mp.start();
+      });
+
+      mediaPlayer.setOnVideoSizeChangedListener((mp, vw, vh) -> {
+        videoWidth = vw;
+        videoHeight = vh;
+        updateTextureViewTransform(textureView.getWidth(), textureView.getHeight());
+      });
+
+      mediaPlayer.setOnErrorListener((mp, what, extra) -> true);
+      mediaPlayer.prepareAsync();
+    } catch (Exception e) {
+      e.printStackTrace();
+    }
+  }
+
+  void updateTextureViewTransform(int viewWidth, int viewHeight) {
+    if (videoWidth == 0 || videoHeight == 0 || viewWidth == 0 || viewHeight == 0) return;
+    float scaleX = 1.0f;
+    float scaleY = 1.0f;
+    float viewRatio = (float) viewWidth / (float) viewHeight;
+    float videoRatio = (float) videoWidth / (float) videoHeight;
+
+    if (viewRatio > videoRatio) {
+      scaleY = viewRatio / videoRatio;
+    } else {
+      scaleX = videoRatio / viewRatio;
+    }
+
+    Matrix matrix = new Matrix();
+    matrix.setScale(scaleX, scaleY, viewWidth / 2f, viewHeight / 2f);
+    textureView.setTransform(matrix);
+  }
+
+  // --------------------------------------------------------------------------
+  // 1. Top Bar (Enlarged Elements for Easy Sight & Touch)
   // --------------------------------------------------------------------------
 
   View buildTopBar() {
@@ -329,80 +434,80 @@ public class Home extends Activity implements LocationListener {
     LinearLayout leftBox = new LinearLayout(this);
     leftBox.setGravity(Gravity.CENTER_VERTICAL);
 
-    TextView baicTxt = text(17, ACCENT_RED, "sans-serif-black");
+    TextView baicTxt = text(19, ACCENT_RED, "sans-serif-black");
     baicTxt.setText("BAIC ");
     leftBox.addView(baicTxt);
 
-    TextView connectTxt = text(17, ACCENT_BLUE, "sans-serif-black");
+    TextView connectTxt = text(19, ACCENT_BLUE, "sans-serif-black");
     connectTxt.setText("CONNECT");
     connectTxt.setLetterSpacing(0.08f);
     leftBox.addView(connectTxt);
 
-    // Battery / System Voltage Capsule
-    LinearLayout battCapsule = glassCapsule(dp(14));
-    battCapsule.setPadding(dp(10), dp(3), dp(10), dp(3));
+    // Battery / System Voltage Capsule (Enlarged)
+    LinearLayout battCapsule = glassCapsule(dp(16));
+    battCapsule.setPadding(dp(14), dp(6), dp(14), dp(6));
     LinearLayout.LayoutParams bcp = new LinearLayout.LayoutParams(-2, -2);
-    bcp.leftMargin = dp(14);
+    bcp.leftMargin = dp(16);
     battCapsule.setLayoutParams(bcp);
 
     ImageView ivBatt = new ImageView(this);
     ivBatt.setImageDrawable(new Glyph(Glyph.BATTERY, 0xFF38BDF8));
-    battCapsule.addView(ivBatt, new LinearLayout.LayoutParams(dp(16), dp(16)));
+    battCapsule.addView(ivBatt, new LinearLayout.LayoutParams(dp(22), dp(22)));
 
-    tvBatteryStatus = text(12, TXT_PRIMARY, "sans-serif-medium");
+    tvBatteryStatus = text(15, TXT_PRIMARY, "sans-serif-bold");
     tvBatteryStatus.setText("14.2 V");
-    tvBatteryStatus.setPadding(dp(6), 0, 0, 0);
+    tvBatteryStatus.setPadding(dp(8), 0, 0, 0);
     battCapsule.addView(tvBatteryStatus);
     leftBox.addView(battCapsule);
 
-    top.addView(leftBox, new LinearLayout.LayoutParams(dp(440), -1));
+    top.addView(leftBox, new LinearLayout.LayoutParams(dp(460), -1));
 
-    // Center: Date & Time
+    // Center: Date & Time (Enlarged, Prominent)
     LinearLayout centerBox = new LinearLayout(this);
     centerBox.setOrientation(LinearLayout.VERTICAL);
     centerBox.setGravity(Gravity.CENTER);
 
-    tvDate = text(12, TXT_MUTED, "sans-serif");
+    tvDate = text(15, 0xFFE2E8F0, "sans-serif-medium");
     tvDate.setGravity(Gravity.CENTER);
     centerBox.addView(tvDate);
 
-    tvTime = text(20, TXT_PRIMARY, "sans-serif-medium");
+    tvTime = text(26, TXT_PRIMARY, "sans-serif-black");
     tvTime.setGravity(Gravity.CENTER);
     centerBox.addView(tvTime);
 
-    LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -1, 1);
+    LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -1, 1.0f);
     top.addView(centerBox, cp);
 
-    // Right: Status Badges (Wi-Fi, Bluetooth, Volume)
+    // Right: Status Badges (Wi-Fi, Bluetooth, Volume - Enlarged)
     LinearLayout rightBox = new LinearLayout(this);
     rightBox.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
 
-    // Wi-Fi Pill
-    LinearLayout wifiPill = glassCapsule(dp(14));
-    wifiPill.setPadding(dp(10), dp(5), dp(12), dp(5));
+    // Wi-Fi Pill (Enlarged)
+    LinearLayout wifiPill = glassCapsule(dp(16));
+    wifiPill.setPadding(dp(14), dp(7), dp(16), dp(7));
     ivWifi = new ImageView(this);
     ivWifi.setImageDrawable(new Glyph(Glyph.WIFI, ACCENT_CYAN));
-    wifiPill.addView(ivWifi, new LinearLayout.LayoutParams(dp(18), dp(18)));
-    tvWifiStatus = text(12, TXT_PRIMARY, "sans-serif-medium");
+    wifiPill.addView(ivWifi, new LinearLayout.LayoutParams(dp(24), dp(24)));
+    tvWifiStatus = text(14, TXT_PRIMARY, "sans-serif-bold");
     tvWifiStatus.setText("Wi-Fi");
-    tvWifiStatus.setPadding(dp(6), 0, 0, 0);
+    tvWifiStatus.setPadding(dp(8), 0, 0, 0);
     wifiPill.addView(tvWifiStatus);
     wifiPill.setOnClickListener(v -> start(new Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)));
     press(wifiPill);
     rightBox.addView(wifiPill);
 
-    // Bluetooth Pill
-    LinearLayout btPill = glassCapsule(dp(14));
-    btPill.setPadding(dp(10), dp(5), dp(12), dp(5));
+    // Bluetooth Pill (Enlarged)
+    LinearLayout btPill = glassCapsule(dp(16));
+    btPill.setPadding(dp(14), dp(7), dp(16), dp(7));
     LinearLayout.LayoutParams btlp = new LinearLayout.LayoutParams(-2, -2);
-    btlp.leftMargin = dp(10);
+    btlp.leftMargin = dp(12);
     btPill.setLayoutParams(btlp);
     ivBt = new ImageView(this);
     ivBt.setImageDrawable(new Glyph(Glyph.BT, ACCENT_BLUE));
-    btPill.addView(ivBt, new LinearLayout.LayoutParams(dp(18), dp(18)));
-    tvBtStatus = text(12, TXT_PRIMARY, "sans-serif-medium");
+    btPill.addView(ivBt, new LinearLayout.LayoutParams(dp(24), dp(24)));
+    tvBtStatus = text(14, TXT_PRIMARY, "sans-serif-bold");
     tvBtStatus.setText("Bluetooth");
-    tvBtStatus.setPadding(dp(6), 0, 0, 0);
+    tvBtStatus.setPadding(dp(8), 0, 0, 0);
     btPill.addView(tvBtStatus);
     btPill.setOnClickListener(v -> {
       if (!open("com.jancar.bluetooth", "com.jancar.bluetooth.activity.MainActivity"))
@@ -411,50 +516,57 @@ public class Home extends Activity implements LocationListener {
     press(btPill);
     rightBox.addView(btPill);
 
-    // Volume Pill
-    LinearLayout volPill = glassCapsule(dp(14));
-    volPill.setPadding(dp(10), dp(5), dp(12), dp(5));
+    // Volume Pill (Enlarged)
+    LinearLayout volPill = glassCapsule(dp(16));
+    volPill.setPadding(dp(14), dp(7), dp(16), dp(7));
     LinearLayout.LayoutParams volp = new LinearLayout.LayoutParams(-2, -2);
-    volp.leftMargin = dp(10);
+    volp.leftMargin = dp(12);
     volPill.setLayoutParams(volp);
     ivVol = new ImageView(this);
     ivVol.setImageDrawable(new Glyph(Glyph.VOL, 0xFFF59E0B));
-    volPill.addView(ivVol, new LinearLayout.LayoutParams(dp(18), dp(18)));
-    tvVolStatus = text(12, TXT_PRIMARY, "sans-serif-medium");
+    volPill.addView(ivVol, new LinearLayout.LayoutParams(dp(24), dp(24)));
+    tvVolStatus = text(14, TXT_PRIMARY, "sans-serif-bold");
     tvVolStatus.setText("Vol");
-    tvVolStatus.setPadding(dp(6), 0, 0, 0);
+    tvVolStatus.setPadding(dp(8), 0, 0, 0);
     volPill.addView(tvVolStatus);
     volPill.setOnClickListener(v -> showVolumeDialog());
     press(volPill);
     rightBox.addView(volPill);
 
-    top.addView(rightBox, new LinearLayout.LayoutParams(dp(440), -1));
+    top.addView(rightBox, new LinearLayout.LayoutParams(dp(480), -1));
     return top;
   }
 
   // --------------------------------------------------------------------------
-  // 2. Middle Row: Left Column (PRND + 3 Mirrors), Center (Car + Music), Right (Odometer)
+  // 2. Middle Stage Row (PRND + 3 Mirrors on Left, Open Center Video, Music Card)
   // --------------------------------------------------------------------------
 
   LinearLayout buildMiddleStageRow() {
     LinearLayout row = new LinearLayout(this);
     row.setOrientation(LinearLayout.HORIZONTAL);
 
-    // Left Column: PRND bar + 3 Mirroring shortcuts (width: 190dp)
+    // Left Column: PRND bar + 3 Mirroring shortcuts (width: 196dp)
     LinearLayout leftCol = buildLeftControlsColumn();
-    row.addView(leftCol, new LinearLayout.LayoutParams(dp(190), -1));
+    row.addView(leftCol, new LinearLayout.LayoutParams(dp(196), -1));
 
-    // Center Column: Expanded Hero Car Card (top) + Music Player Card (bottom)
-    LinearLayout centerCol = buildCenterStageColumn();
-    LinearLayout.LayoutParams ccp = new LinearLayout.LayoutParams(0, -1, 1.0f);
-    ccp.leftMargin = dp(10);
-    ccp.rightMargin = dp(10);
-    row.addView(centerCol, ccp);
+    // Center & Right Area: Open Video Stage with Floating Music Player Card
+    LinearLayout centerArea = new LinearLayout(this);
+    centerArea.setOrientation(LinearLayout.VERTICAL);
+    LinearLayout.LayoutParams cap = new LinearLayout.LayoutParams(0, -1, 1.0f);
+    cap.leftMargin = dp(12);
+    centerArea.setLayoutParams(cap);
 
-    // Right Column: Odometer Card (width: 420dp)
-    View odoCard = buildOdometerCard();
-    row.addView(odoCard, new LinearLayout.LayoutParams(dp(420), -1));
+    // Spacer to let the video shine across the screen
+    View openSpacer = new View(this);
+    centerArea.addView(openSpacer, new LinearLayout.LayoutParams(-1, 0, 1.0f));
 
+    // Music Player Card floating in lower area (75% Transparent glass)
+    View musicCard = buildMusicPlayerCard();
+    LinearLayout.LayoutParams mclp = new LinearLayout.LayoutParams(dp(480), dp(120));
+    mclp.bottomMargin = dp(4);
+    centerArea.addView(musicCard, mclp);
+
+    row.addView(centerArea);
     return row;
   }
 
@@ -462,7 +574,7 @@ public class Home extends Activity implements LocationListener {
     LinearLayout col = new LinearLayout(this);
     col.setOrientation(LinearLayout.HORIZONTAL);
 
-    // Slim vertical PRND bar (width: 42dp)
+    // Slim vertical PRND bar (width: 44dp, 75% transparent glass)
     LinearLayout prndBar = createGlassCard(dp(14));
     prndBar.setOrientation(LinearLayout.VERTICAL);
     prndBar.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -473,19 +585,19 @@ public class Home extends Activity implements LocationListener {
     gearN = createGearBadge("N");
     gearD = createGearBadge("D");
 
-    prndBar.addView(gearP, new LinearLayout.LayoutParams(dp(34), 0, 1.0f));
-    prndBar.addView(gearR, new LinearLayout.LayoutParams(dp(34), 0, 1.0f));
-    prndBar.addView(gearN, new LinearLayout.LayoutParams(dp(34), 0, 1.0f));
-    prndBar.addView(gearD, new LinearLayout.LayoutParams(dp(34), 0, 1.0f));
+    prndBar.addView(gearP, new LinearLayout.LayoutParams(dp(36), 0, 1.0f));
+    prndBar.addView(gearR, new LinearLayout.LayoutParams(dp(36), 0, 1.0f));
+    prndBar.addView(gearN, new LinearLayout.LayoutParams(dp(36), 0, 1.0f));
+    prndBar.addView(gearD, new LinearLayout.LayoutParams(dp(36), 0, 1.0f));
 
     gearP.setOnClickListener(v -> setGear("P"));
     gearR.setOnClickListener(v -> setGear("R"));
     gearN.setOnClickListener(v -> setGear("N"));
     gearD.setOnClickListener(v -> setGear("D"));
 
-    col.addView(prndBar, new LinearLayout.LayoutParams(dp(42), -1));
+    col.addView(prndBar, new LinearLayout.LayoutParams(dp(44), -1));
 
-    // 3 Mirroring shortcuts vertical column beside PRND (width: 0, weight: 1)
+    // 3 Mirroring shortcuts vertical column beside PRND (width: 0, weight: 1.0f)
     LinearLayout mirrorCol = new LinearLayout(this);
     mirrorCol.setOrientation(LinearLayout.VERTICAL);
     LinearLayout.LayoutParams mclp = new LinearLayout.LayoutParams(0, -1, 1.0f);
@@ -516,7 +628,7 @@ public class Home extends Activity implements LocationListener {
   }
 
   TextView createGearBadge(String text) {
-    TextView v = text(13, TXT_PRIMARY, "sans-serif-black");
+    TextView v = text(14, TXT_PRIMARY, "sans-serif-black");
     v.setText(text);
     v.setGravity(Gravity.CENTER);
     return v;
@@ -537,8 +649,8 @@ public class Home extends Activity implements LocationListener {
       tv.setTextColor(0xFF000000);
       tv.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
     } else {
-      gd.setColor(0x20FFFFFF);
-      tv.setTextColor(0x80FFFFFF);
+      gd.setColor(0x25FFFFFF);
+      tv.setTextColor(0xFFCBD5E1);
       tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
     }
     tv.setBackground(gd);
@@ -557,7 +669,7 @@ public class Home extends Activity implements LocationListener {
     iv.setBackground(ib);
     iv.setImageDrawable(new Glyph(glyphKind, Color.WHITE));
     iv.setPadding(dp(11), dp(11), dp(11), dp(11));
-    c.addView(iv, new LinearLayout.LayoutParams(dp(46), dp(46)));
+    c.addView(iv, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
     TextView tv = text(11, TXT_PRIMARY, "sans-serif-medium");
     tv.setText(defaultTitle);
@@ -580,75 +692,20 @@ public class Home extends Activity implements LocationListener {
     return c;
   }
 
-  LinearLayout buildCenterStageColumn() {
-    LinearLayout col = new LinearLayout(this);
-    col.setOrientation(LinearLayout.VERTICAL);
-
-    // Expanded Hero Car Card (takes weight = 1)
-    View carCard = buildHeroCarCard();
-    col.addView(carCard, new LinearLayout.LayoutParams(-1, 0, 1.0f));
-
-    // Music Player Card (height: 132dp)
-    View musicCard = buildMusicPlayerCard();
-    LinearLayout.LayoutParams mclp = new LinearLayout.LayoutParams(-1, dp(132));
-    mclp.topMargin = dp(8);
-    col.addView(musicCard, mclp);
-
-    return col;
-  }
-
-  View buildHeroCarCard() {
-    heroCarView = new HeroCarView(this);
-    heroCarView.setClipChildren(false);
-
-    carImg = new ImageView(this);
-    carImg.setImageResource(R.drawable.beijing_u5_plus);
-    carImg.setAdjustViewBounds(true);
-    carImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
-
-    FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER);
-    clp.topMargin = dp(20);
-    clp.bottomMargin = dp(6);
-    clp.leftMargin = dp(24);
-    clp.rightMargin = dp(24);
-    heroCarView.addView(carImg, clp);
-
-    LinearLayout header = new LinearLayout(this);
-    header.setOrientation(LinearLayout.VERTICAL);
-    header.setGravity(Gravity.CENTER);
-    FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-    hlp.topMargin = dp(12);
-    heroCarView.addView(header, hlp);
-
-    TextView title = text(13, TXT_PRIMARY, "sans-serif-black");
-    title.setText("BEIJING U5 PLUS");
-    title.setLetterSpacing(0.16f);
-    title.setGravity(Gravity.CENTER);
-    header.addView(title);
-
-    TextView sub = text(11, ACCENT_BLUE, "sans-serif-medium");
-    sub.setText("BAIC MOTOR · 1.5L CVT");
-    sub.setLetterSpacing(0.08f);
-    sub.setGravity(Gravity.CENTER);
-    header.addView(sub);
-
-    return heroCarView;
-  }
-
   View buildMusicPlayerCard() {
     LinearLayout card = createGlassCard(dp(16));
     card.setOrientation(LinearLayout.HORIZONTAL);
     card.setGravity(Gravity.CENTER_VERTICAL);
-    card.setPadding(dp(16), dp(10), dp(16), dp(10));
+    card.setPadding(dp(14), dp(8), dp(14), dp(8));
 
     vinylDisc = new VinylDiscView(this);
-    card.addView(vinylDisc, new LinearLayout.LayoutParams(dp(76), dp(76)));
+    card.addView(vinylDisc, new LinearLayout.LayoutParams(dp(72), dp(72)));
 
     LinearLayout rightCol = new LinearLayout(this);
     rightCol.setOrientation(LinearLayout.VERTICAL);
-    rightCol.setPadding(dp(16), 0, 0, 0);
+    rightCol.setPadding(dp(14), 0, 0, 0);
 
-    tvSongTitle = text(15, TXT_PRIMARY, "sans-serif-medium");
+    tvSongTitle = text(14, TXT_PRIMARY, "sans-serif-bold");
     tvSongTitle.setText(R.string.media_none);
     tvSongTitle.setSingleLine(true);
     tvSongTitle.setEllipsize(TextUtils.TruncateAt.END);
@@ -675,8 +732,8 @@ public class Home extends Activity implements LocationListener {
     musicProgress.setScaleX(0.35f);
     track.addView(musicProgress, new FrameLayout.LayoutParams(-1, -1));
 
-    LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(4));
-    tp.topMargin = dp(8);
+    LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(3));
+    tp.topMargin = dp(6);
     tp.bottomMargin = dp(6);
     rightCol.addView(track, tp);
 
@@ -688,7 +745,7 @@ public class Home extends Activity implements LocationListener {
     btnPrev.setImageDrawable(new BtnGlyph(BtnGlyph.PREV));
     btnPrev.setPadding(dp(6), dp(6), dp(6), dp(6));
     btnPrev.setOnClickListener(v -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
-    ctrls.addView(btnPrev, new LinearLayout.LayoutParams(dp(36), dp(36)));
+    ctrls.addView(btnPrev, new LinearLayout.LayoutParams(dp(34), dp(34)));
 
     btnPlay = new ImageView(this);
     GradientDrawable pbg = new GradientDrawable();
@@ -696,18 +753,18 @@ public class Home extends Activity implements LocationListener {
     pbg.setColor(ACCENT_CYAN);
     btnPlay.setBackground(pbg);
     btnPlay.setImageDrawable(new BtnGlyph(BtnGlyph.PLAY));
-    btnPlay.setPadding(dp(9), dp(9), dp(9), dp(9));
+    btnPlay.setPadding(dp(8), dp(8), dp(8), dp(8));
     btnPlay.setOnClickListener(v -> togglePlayPause());
-    LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(40), dp(40));
-    bp.leftMargin = dp(14);
-    bp.rightMargin = dp(14);
+    LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(38), dp(38));
+    bp.leftMargin = dp(12);
+    bp.rightMargin = dp(12);
     ctrls.addView(btnPlay, bp);
 
     btnNext = new ImageView(this);
     btnNext.setImageDrawable(new BtnGlyph(BtnGlyph.NEXT));
     btnNext.setPadding(dp(6), dp(6), dp(6), dp(6));
     btnNext.setOnClickListener(v -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT));
-    ctrls.addView(btnNext, new LinearLayout.LayoutParams(dp(36), dp(36)));
+    ctrls.addView(btnNext, new LinearLayout.LayoutParams(dp(34), dp(34)));
 
     rightCol.addView(ctrls);
     card.addView(rightCol, new LinearLayout.LayoutParams(0, -2, 1.0f));
@@ -717,82 +774,8 @@ public class Home extends Activity implements LocationListener {
     return card;
   }
 
-  View buildOdometerCard() {
-    LinearLayout card = createGlassCard(dp(20));
-    card.setOrientation(LinearLayout.VERTICAL);
-    card.setPadding(dp(20), dp(16), dp(20), dp(16));
-    card.setGravity(Gravity.CENTER_VERTICAL);
-
-    // 1. Total Distance
-    LinearLayout r1 = buildOdoRow(Glyph.ROAD, getString(R.string.total_distance));
-    tvTotalDistance = (TextView) r1.getTag();
-    card.addView(r1, new LinearLayout.LayoutParams(-1, 0, 1.0f));
-
-    card.addView(createHorizontalDivider());
-
-    // 2. Trip Distance
-    LinearLayout r2 = buildOdoRow(Glyph.FLAG, getString(R.string.trip_distance));
-    tvTripDistance = (TextView) r2.getTag();
-    r2.setOnLongClickListener(v -> {
-      resetTripStats();
-      return true;
-    });
-    card.addView(r2, new LinearLayout.LayoutParams(-1, 0, 1.0f));
-
-    card.addView(createHorizontalDivider());
-
-    // 3. Top Speed
-    LinearLayout r3 = buildOdoRow(Glyph.SPEED, getString(R.string.top_speed));
-    tvTopSpeed = (TextView) r3.getTag();
-    card.addView(r3, new LinearLayout.LayoutParams(-1, 0, 1.0f));
-
-    return card;
-  }
-
-  LinearLayout buildOdoRow(int glyphKind, String label) {
-    LinearLayout row = new LinearLayout(this);
-    row.setOrientation(LinearLayout.HORIZONTAL);
-    row.setGravity(Gravity.CENTER_VERTICAL);
-
-    ImageView iv = new ImageView(this);
-    GradientDrawable bg = new GradientDrawable();
-    bg.setShape(GradientDrawable.OVAL);
-    bg.setColor(0x2206B6D4);
-    iv.setBackground(bg);
-    iv.setImageDrawable(new Glyph(glyphKind, ACCENT_CYAN));
-    iv.setPadding(dp(11), dp(11), dp(11), dp(11));
-    row.addView(iv, new LinearLayout.LayoutParams(dp(44), dp(44)));
-
-    LinearLayout col = new LinearLayout(this);
-    col.setOrientation(LinearLayout.VERTICAL);
-    col.setPadding(dp(16), 0, 0, 0);
-
-    TextView lbl = text(11, TXT_MUTED, "sans-serif-medium");
-    lbl.setText(label);
-    lbl.setLetterSpacing(0.08f);
-    col.addView(lbl);
-
-    TextView val = text(18, TXT_PRIMARY, "sans-serif-black");
-    val.setText("--");
-    col.addView(val);
-
-    row.addView(col, new LinearLayout.LayoutParams(-1, -2));
-    row.setTag(val);
-    return row;
-  }
-
-  View createHorizontalDivider() {
-    View div = new View(this);
-    div.setBackgroundColor(0x18FFFFFF);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(1));
-    lp.topMargin = dp(6);
-    lp.bottomMargin = dp(6);
-    div.setLayoutParams(lp);
-    return div;
-  }
-
   // --------------------------------------------------------------------------
-  // 3. Floating Circular Mic Button (Draggable, Touch Movable)
+  // 3. Floating Draggable Circular Mic Button
   // --------------------------------------------------------------------------
 
   void buildFloatingMicButton() {
@@ -856,7 +839,7 @@ public class Home extends Activity implements LocationListener {
     // Initial position in lower right area above dock
     root.post(() -> {
       float defX = root.getWidth() - dp(100);
-      float defY = root.getHeight() - dp(140);
+      float defY = root.getHeight() - dp(144);
       float posX = prefs.getFloat("mic_pos_x", defX);
       float posY = prefs.getFloat("mic_pos_y", defY);
       floatingMicBtn.setX(posX);
@@ -974,8 +957,8 @@ public class Home extends Activity implements LocationListener {
     LinearLayout unit = glassCapsule(dp(16));
     unit.setPadding(dp(10), dp(4), dp(10), dp(4));
     GradientDrawable ubg = (GradientDrawable) unit.getBackground();
-    ubg.setColor(0x2806B6D4);
-    ubg.setStroke(dp(1), 0x5006B6D4);
+    ubg.setColor(0x3506B6D4);
+    ubg.setStroke(dp(1), 0x6006B6D4);
 
     // 1. Power button
     ivAcPower = new ImageView(this);
@@ -1039,7 +1022,7 @@ public class Home extends Activity implements LocationListener {
     btn.setText(label);
     btn.setGravity(Gravity.CENTER);
     GradientDrawable bg = new GradientDrawable();
-    bg.setColor(0x33FFFFFF);
+    bg.setColor(0x35FFFFFF);
     bg.setCornerRadius(dp(8));
     btn.setBackground(bg);
     btn.setLayoutParams(new LinearLayout.LayoutParams(dp(28), dp(28)));
@@ -1050,7 +1033,7 @@ public class Home extends Activity implements LocationListener {
 
   View createAcSeparator() {
     View sep = new View(this);
-    sep.setBackgroundColor(0x30FFFFFF);
+    sep.setBackgroundColor(0x35FFFFFF);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(1), dp(24));
     lp.leftMargin = dp(8);
     lp.rightMargin = dp(8);
@@ -1365,7 +1348,7 @@ public class Home extends Activity implements LocationListener {
   }
 
   // --------------------------------------------------------------------------
-  // GPS Location & Odometer
+  // GPS Location & Speed Tracking
   // --------------------------------------------------------------------------
 
   void startLocationUpdates() {
@@ -1388,57 +1371,13 @@ public class Home extends Activity implements LocationListener {
     float spd = loc.hasSpeed() ? (loc.getSpeed() * 3.6f) : 0f;
     if (spd < 1.5f) spd = 0f;
     currentSpeedKmH = spd;
-
-    if (spd > maxSpeedKm) {
-      maxSpeedKm = spd;
-      prefs.edit().putFloat("max_speed_km", maxSpeedKm).apply();
-    }
-
-    if (lastLoc != null) {
-      float meters = lastLoc.distanceTo(loc);
-      if (meters > 2 && meters < 1000) {
-        float km = meters / 1000f;
-        tripKm += km;
-        totalKm += km;
-        prefs.edit().putFloat("trip_km", tripKm).putFloat("total_km", totalKm).apply();
-      }
-    }
-    lastLoc = loc;
-
     currentGear = currentSpeedKmH > 0 ? "D" : "P";
     updateGearIndicator();
-    updateOdometerViews();
   }
 
   @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
   @Override public void onProviderEnabled(String provider) {}
   @Override public void onProviderDisabled(String provider) {}
-
-  void updateOdometerViews() {
-    if (tvTotalDistance != null) {
-      tvTotalDistance.setText(String.format(Locale.US, "%,.1f KM", totalKm));
-    }
-    if (tvTripDistance != null) {
-      tvTripDistance.setText(String.format(Locale.US, "%.1f KM", tripKm));
-    }
-    if (tvTopSpeed != null) {
-      tvTopSpeed.setText(String.format(Locale.US, "%d KM/H", Math.round(maxSpeedKm)));
-    }
-  }
-
-  void resetTripStats() {
-    new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
-        .setTitle(R.string.reset_trip)
-        .setMessage(R.string.trip_distance)
-        .setPositiveButton(R.string.save, (dialog, which) -> {
-          tripKm = 0.0f;
-          maxSpeedKm = 0.0f;
-          prefs.edit().putFloat("trip_km", 0f).putFloat("max_speed_km", 0f).apply();
-          updateOdometerViews();
-        })
-        .setNegativeButton(R.string.cancel, null)
-        .show();
-  }
 
   // --------------------------------------------------------------------------
   // Broadcast Receivers & Status Updates
@@ -1636,7 +1575,7 @@ public class Home extends Activity implements LocationListener {
 
     TextView title = text(18, TXT_PRIMARY, "sans-serif-black");
     title.setText(targetType > 0 ? R.string.choose_shortcut_app : R.string.all_apps);
-    head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+    head.addView(title, new LinearLayout.LayoutParams(0, -2, 1.0f));
 
     EditText search = new EditText(this);
     search.setHint(R.string.area_search_hint);
@@ -1779,7 +1718,7 @@ public class Home extends Activity implements LocationListener {
         c.setGravity(Gravity.CENTER);
         c.setPadding(dp(6), dp(10), dp(6), dp(10));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0x22FFFFFF);
+        bg.setColor(0x350B1220);
         bg.setCornerRadius(dp(16));
         c.setBackground(bg);
 
@@ -1803,7 +1742,7 @@ public class Home extends Activity implements LocationListener {
   }
 
   // --------------------------------------------------------------------------
-  // UI Helpers (Glass Cards, Typography, dp converter)
+  // UI Helpers (Glass Cards, 75% Transparency, Text Shadow)
   // --------------------------------------------------------------------------
 
   LinearLayout createGlassCard(int cornerRadiusPx) {
@@ -1821,9 +1760,9 @@ public class Home extends Activity implements LocationListener {
     c.setOrientation(LinearLayout.HORIZONTAL);
     c.setGravity(Gravity.CENTER_VERTICAL);
     GradientDrawable gd = new GradientDrawable();
-    gd.setColor(0x25FFFFFF);
+    gd.setColor(CARD_BG);
     gd.setCornerRadius(cornerRadiusPx);
-    gd.setStroke(dp(1), 0x22FFFFFF);
+    gd.setStroke(dp(1), CARD_BORDER);
     c.setBackground(gd);
     return c;
   }
@@ -1834,6 +1773,7 @@ public class Home extends Activity implements LocationListener {
     t.setTextColor(color);
     t.setTypeface(Typeface.create(font, Typeface.NORMAL));
     t.setIncludeFontPadding(false);
+    t.setShadowLayer(dp(3), 0, dp(1), 0xCC000000); // 100% readable text shadow over video!
     return t;
   }
 
@@ -1849,55 +1789,9 @@ public class Home extends Activity implements LocationListener {
     });
   }
 
-  View createGlowView(int color, int sizePx) {
-    View v = new View(this);
-    GradientDrawable gd = new GradientDrawable();
-    gd.setShape(GradientDrawable.OVAL);
-    gd.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-    gd.setGradientRadius(sizePx / 2f);
-    gd.setColors(new int[]{color, 0x00000000});
-    v.setBackground(gd);
-    return v;
-  }
-
   // --------------------------------------------------------------------------
   // Custom Views
   // --------------------------------------------------------------------------
-
-  /**
-   * Hero Car Banner View: Night city gradient background + Headlight glow effect
-   */
-  public class HeroCarView extends FrameLayout {
-    private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint beamPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-    public HeroCarView(Context context) {
-      super(context);
-      setWillNotDraw(false);
-      GradientDrawable gd = new GradientDrawable();
-      gd.setCornerRadius(dp(20));
-      gd.setColor(CARD_BG);
-      gd.setStroke(dp(1), CARD_BORDER);
-      setBackground(gd);
-    }
-
-    @Override
-    protected void onDraw(Canvas c) {
-      super.onDraw(c);
-      float w = getWidth(), h = getHeight();
-      if (w <= 0 || h <= 0) return;
-
-      bgPaint.setShader(new LinearGradient(0, 0, 0, h,
-          new int[]{0x4010172A, 0x1A090D18, 0x50090D18}, null, Shader.TileMode.CLAMP));
-      c.drawRect(0, 0, w, h, bgPaint);
-
-      float beamX = w * 0.76f;
-      float beamY = h * 0.62f;
-      beamPaint.setShader(new RadialGradient(beamX, beamY, w * 0.35f,
-          new int[]{0x4538BDF8, 0x1A06B6D4, 0x00000000}, null, Shader.TileMode.CLAMP));
-      c.drawCircle(beamX, beamY, w * 0.35f, beamPaint);
-    }
-  }
 
   /**
    * Vinyl Disc View for the Music Player
@@ -1947,7 +1841,7 @@ public class Home extends Activity implements LocationListener {
       c.drawCircle(cx, cy, r, p);
 
       p.setStyle(Paint.Style.STROKE);
-      p.setColor(0x18FFFFFF);
+      p.setColor(0x22FFFFFF);
       p.setStrokeWidth(dp(1.2f));
       for (float gr = r * 0.55f; gr < r * 0.92f; gr += dp(4)) {
         c.drawCircle(cx, cy, gr, p);
@@ -2180,38 +2074,6 @@ public class Home extends Activity implements LocationListener {
               c.drawCircle(x + w * (0.25f + cIndex * 0.25f), y + h * (0.25f + rIndex * 0.25f), rad, p);
             }
           }
-          break;
-
-        case ROAD:
-          p.setStyle(Paint.Style.STROKE);
-          p.setStrokeWidth(w * 0.09f);
-          c.drawLine(x + w * 0.25f, y + h * 0.82f, x + w * 0.42f, y + h * 0.18f, p);
-          c.drawLine(x + w * 0.75f, y + h * 0.82f, x + w * 0.58f, y + h * 0.18f, p);
-          p.setStrokeWidth(w * 0.06f);
-          c.drawLine(x + w * 0.5f, y + h * 0.3f, x + w * 0.5f, y + h * 0.42f, p);
-          c.drawLine(x + w * 0.5f, y + h * 0.56f, x + w * 0.5f, y + h * 0.75f, p);
-          break;
-
-        case FLAG:
-          p.setStyle(Paint.Style.STROKE);
-          p.setStrokeWidth(w * 0.09f);
-          c.drawLine(x + w * 0.25f, y + h * 0.15f, x + w * 0.25f, y + h * 0.85f, p);
-          p.setStyle(Paint.Style.FILL);
-          Path flg = new Path();
-          flg.moveTo(x + w * 0.25f, y + h * 0.18f);
-          flg.lineTo(x + w * 0.75f, y + h * 0.36f);
-          flg.lineTo(x + w * 0.25f, y + h * 0.54f);
-          flg.close();
-          c.drawPath(flg, p);
-          break;
-
-        case SPEED:
-          p.setStyle(Paint.Style.STROKE);
-          p.setStrokeWidth(w * 0.09f);
-          c.drawArc(new RectF(x + w * 0.15f, y + h * 0.15f, x + w * 0.85f, y + h * 0.85f), 140, 260, false, p);
-          c.drawLine(x + w * 0.5f, y + h * 0.5f, x + w * 0.72f, y + h * 0.32f, p);
-          p.setStyle(Paint.Style.FILL);
-          c.drawCircle(x + w * 0.5f, y + h * 0.5f, w * 0.08f, p);
           break;
 
         case ANDROID_AUTO:
