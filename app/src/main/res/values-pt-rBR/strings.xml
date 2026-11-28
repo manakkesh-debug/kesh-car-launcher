@@ -56,13 +56,13 @@
   <string name="close">Fechar</string>
 
   <!-- página "Meu carro" -->
-  <string name="car_label">MEU CARRO</string>
-  <string name="car_default_name">Seu carro</string>
-  <string name="car_default_details">Toque em Editar para pôr o nome e uma foto</string>
+  <string name="car_label">BAIC MOTOR</string>
+  <string name="car_default_name">Beijing U5 Plus</string>
+  <string name="car_default_details">Toque em Editar para personalizar nome e foto</string>
   <string name="car_edit">✎  Editar</string>
   <string name="car_edit_title">Meu carro</string>
-  <string name="car_name_hint">Nome (ex.: Corolla)</string>
-  <string name="car_details_hint">Detalhes (ex.: Toyota · 2019 · Prata)</string>
+  <string name="car_name_hint">Nome (ex.: Beijing U5 Plus)</string>
+  <string name="car_details_hint">Details (ex.: BAIC · 2024 · Vermelho)</string>
   <string name="car_choose_photo">Escolher foto</string>
   <string name="car_remove_photo">Remover foto</string>
   <string name="car_no_gallery">Nenhum app de galeria ou de arquivos encontrado</string>

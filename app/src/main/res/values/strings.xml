@@ -59,13 +59,13 @@
   <string name="close">Close</string>
 
   <!-- "My car" page -->
-  <string name="car_label">MY CAR</string>
-  <string name="car_default_name">Your car</string>
-  <string name="car_default_details">Tap Edit to add its name and a photo</string>
+  <string name="car_label">BAIC MOTOR</string>
+  <string name="car_default_name">Beijing U5 Plus</string>
+  <string name="car_default_details">Tap Edit to customize name and photo</string>
   <string name="car_edit">✎  Edit</string>
   <string name="car_edit_title">My car</string>
-  <string name="car_name_hint">Name (e.g. Corolla)</string>
-  <string name="car_details_hint">Details (e.g. Toyota · 2019 · Silver)</string>
+  <string name="car_name_hint">Name (e.g. Beijing U5 Plus)</string>
+  <string name="car_details_hint">Details (e.g. BAIC · 2024 · Red)</string>
   <string name="car_choose_photo">Choose photo</string>
   <string name="car_remove_photo">Remove photo</string>
   <string name="car_no_gallery">No gallery or file manager app found</string>

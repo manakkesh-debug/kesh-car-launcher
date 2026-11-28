@@ -30,6 +30,7 @@ import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -77,9 +78,11 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Scanner;
+import java.util.Set;
 
 /**
  * Kesh Car: sidebar (clock, date, app shortcuts), map in the middle (OpenStreetMap, follows the GPS, swipe to the
@@ -477,6 +480,7 @@ public class Home extends Activity {
     View spot = glow(0x5594A3B8, 620);
     c.addView(spot, new FrameLayout.LayoutParams(dp(620), dp(620), Gravity.CENTER));
     spot.setTranslationY(-dp(40));
+    spot.setTranslationX(dp(60));
 
     LinearLayout col = new LinearLayout(this);
     col.setOrientation(LinearLayout.VERTICAL);
@@ -511,24 +515,27 @@ public class Home extends Activity {
       final Paint sh = new Paint(Paint.ANTI_ALIAS_FLAG);
       @Override protected void onDraw(Canvas cv) {
         float w = getWidth(), h = getHeight();
-        sh.setShader(new android.graphics.RadialGradient(w / 2, h / 2, w / 2, 0xAA000000, 0x00000000, android.graphics.Shader.TileMode.CLAMP));
+        sh.setShader(new android.graphics.RadialGradient(w * 0.55f, h / 2, w * 0.45f, 0xAA000000, 0x00000000, android.graphics.Shader.TileMode.CLAMP));
         cv.save();
-        cv.scale(1f, h / w, w / 2, h / 2);
-        cv.drawCircle(w / 2, h / 2, w / 2, sh);
+        cv.scale(1f, h / w, w * 0.55f, h / 2);
+        cv.drawCircle(w * 0.55f, h / 2, w * 0.45f, sh);
         cv.restore();
       }
     };
     FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(-1, dp(46), Gravity.BOTTOM);
-    fl.leftMargin = fl.rightMargin = dp(10);
+    fl.leftMargin = dp(40);
+    fl.rightMargin = 0;
     stage.addView(floor, fl);
     carImg = new ImageView(this);
     carImg.setAdjustViewBounds(true);
-    carImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    carImg.setScaleType(ImageView.ScaleType.FIT_END);
     carImg.setOnLongClickListener(v -> { editCar(); return true; });
-    FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-    cl.bottomMargin = dp(16);
+    FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(-1, -1, Gravity.BOTTOM | Gravity.END);
+    cl.bottomMargin = dp(12);
     stage.addView(carImg, cl);
-    col.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
+    LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, 0, 1);
+    sl.rightMargin = -dp(30);
+    col.addView(stage, sl);
     showCarInfo();
     loadCarImage();
 
@@ -583,13 +590,13 @@ public class Home extends Activity {
     carDetails.setText(n.isEmpty() && d.isEmpty() ? getString(R.string.car_default_details) : d);
   }
 
-  /** The user's photo (files/car_photo) or the generic illustration. Decoded off the UI thread. */
+  /** The user's photo (files/car_photo) or the default Beijing U5 Plus illustration. Decoded off the UI thread. */
   void loadCarImage() {
     final File f = new File(getFilesDir(), CAR_PHOTO);
-    if (!f.isFile()) { carImg.setImageResource(R.drawable.car_generic); return; }
+    if (!f.isFile()) { carImg.setImageResource(R.drawable.beijing_u5_plus); return; }
     new Thread(() -> {
       final Bitmap b = BitmapFactory.decodeFile(f.getPath());
-      ui.post(() -> { if (b != null) carImg.setImageBitmap(b); else carImg.setImageResource(R.drawable.car_generic); });
+      ui.post(() -> { if (b != null) carImg.setImageBitmap(b); else carImg.setImageResource(R.drawable.beijing_u5_plus); });
     }).start();
   }
 
@@ -1155,9 +1162,21 @@ public class Home extends Activity {
   void openDrawer(int slot) {
     if (drawer != null) return;
     PackageManager pm = getPackageManager();
-    List<ResolveInfo> all = pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
+    int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PackageManager.MATCH_ALL : 0;
+    List<ResolveInfo> all = pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), flags);
+    try {
+      List<ResolveInfo> carApps = pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.CAR_LAUNCHER"), flags);
+      if (carApps != null && !carApps.isEmpty()) all.addAll(carApps);
+    } catch (Exception ignored) {}
     final List<ResolveInfo> apps = new ArrayList<>();
-    for (ResolveInfo r : all) if (!r.activityInfo.packageName.equals(getPackageName())) apps.add(r);
+    Set<String> seen = new HashSet<>();
+    for (ResolveInfo r : all) {
+      if (r == null || r.activityInfo == null) continue;
+      if (r.activityInfo.packageName.equals(getPackageName())) continue;
+      if (r.activityInfo.applicationInfo != null && !r.activityInfo.applicationInfo.enabled) continue;
+      String key = r.activityInfo.packageName + "/" + r.activityInfo.name;
+      if (seen.add(key)) apps.add(r);
+    }
     final List<String> names = new ArrayList<>();
     for (ResolveInfo r : apps) names.add(String.valueOf(r.loadLabel(pm)));
     final List<Integer> idx = new ArrayList<>();
