@@ -134,7 +134,7 @@ public class Home extends Activity implements LocationListener {
 
   // Bottom Dock Bar elements
   LinearLayout dockContainer;
-  View capsuleAc;
+  LinearLayout capsuleAc;
   TextView tvCapsuleAc;
   View btnOriginal;
 
@@ -1115,6 +1115,10 @@ public class Home extends Activity implements LocationListener {
       Toast.makeText(this, getString(R.string.car_app_not_found, label), Toast.LENGTH_SHORT).show();
     }
     return false;
+  }
+
+  boolean open(String pkg, String cls) {
+    return openCarComponent(pkg, cls, null);
   }
 
   boolean start(Intent i) {
