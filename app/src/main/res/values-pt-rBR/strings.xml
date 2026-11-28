@@ -40,6 +40,7 @@
   <!-- música -->
   <string name="media_music">MÚSICA</string>
   <string name="media_nothing_playing">Nada tocando</string>
+  <string name="media_none">Nada tocando</string>
   <string name="media_tap_to_open">Toque para abrir o player</string>
   <string name="media_bluetooth">Áudio Bluetooth</string>
   <string name="media_bluetooth_hint">Use os botões para controlar o celular</string>
@@ -84,6 +85,27 @@
   <string name="driving">DIRIGINDO</string>
   <string name="top_speed">MÁXIMA</string>
   <string name="total">TOTAL</string>
+  <string name="total_distance">DISTÂNCIA TOTAL</string>
+  <string name="trip_distance">DISTÂNCIA VIAGEM</string>
+  <string name="original_launcher">Original</string>
+  <string name="voice_assistant">BAIC Assistente</string>
+  <string name="tap_to_speak">Toque para falar</string>
+  <string name="android_auto">Android Auto</string>
+  <string name="apple_carplay">Apple CarPlay</string>
+  <string name="carbit_link">CarbitLink</string>
+  <string name="dock_car">Carro</string>
+  <string name="dock_ac">AC</string>
+  <string name="dock_phone">Telefone</string>
+  <string name="dock_nav">Navegação</string>
+  <string name="dock_dashcam">DashCam</string>
+  <string name="dock_media">Mídia</string>
+  <string name="dock_radio">Rádio</string>
+  <string name="dock_videos">Vídeos</string>
+  <string name="dock_settings">Ajustes</string>
+  <string name="dock_apps">Apps</string>
+  <string name="volume">Volume</string>
+  <string name="km_h">KM/H</string>
+  <string name="reset_trip">Zerar viagem</string>
   <string name="trip_none">Nenhuma viagem agora · conta pelo GPS do Kesh Car</string>
   <string name="trip_since">Viagem desde %s · conta pelo GPS</string>
   <string name="vehicle_data">Dados do veículo  ›</string>
