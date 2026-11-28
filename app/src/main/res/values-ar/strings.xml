@@ -10,6 +10,8 @@
   <string name="car_details_hint">التفاصيل (مثال: BAIC · 2024 · أحمر)</string>
   <string name="car_choose_photo">اختيار صورة</string>
   <string name="car_remove_photo">إزالة الصورة</string>
+  <string name="car_no_gallery">لم يتم العثور على تطبيق معرض أو مدير ملفات</string>
+  <string name="car_photo_error">تعذر تحميل هذه الصورة</string>
   <string name="car_quick_controls">التحكم السريع بالسيارة</string>
   <string name="car_ac">المكيف</string>
   <string name="car_ac_sub">التحكم بالمناخ</string>

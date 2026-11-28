@@ -65,6 +65,8 @@
   <string name="car_details_hint">Details (ex.: BAIC · 2024 · Vermelho)</string>
   <string name="car_choose_photo">Escolher foto</string>
   <string name="car_remove_photo">Remover foto</string>
+  <string name="car_no_gallery">Nenhum app de galeria ou de arquivos encontrado</string>
+  <string name="car_photo_error">Não deu para abrir essa imagem</string>
   <!-- Atalhos do carro BAIC -->
   <string name="car_quick_controls">CONTROLES DO CARRO</string>
   <string name="car_ac">Ar-condicionado</string>

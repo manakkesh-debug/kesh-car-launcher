@@ -68,6 +68,8 @@
   <string name="car_details_hint">Details (e.g. BAIC · 2024 · Red)</string>
   <string name="car_choose_photo">Choose photo</string>
   <string name="car_remove_photo">Remove photo</string>
+  <string name="car_no_gallery">No gallery or file manager app found</string>
+  <string name="car_photo_error">Could not load that image</string>
   <!-- BAIC car shortcuts -->
   <string name="car_quick_controls">CAR CONTROLS</string>
   <string name="car_ac">AC</string>
