@@ -52,6 +52,7 @@
 
   <!-- gaveta de apps -->
   <string name="all_apps">Todos os apps</string>
+  <string name="no_user_apps">Nenhum app instalado pelo usuário encontrado</string>
   <string name="choose_shortcut_app">Escolha o app para o atalho</string>
   <string name="remove_shortcut">Remover atalho</string>
   <string name="close">Fechar</string>

@@ -23,6 +23,7 @@
   <string name="car_connect_sub">نظام السيارة</string>
   <string name="car_app_not_found">%s غير متوفر على هذا النظام</string>
   <string name="all_apps">جميع التطبيقات</string>
+  <string name="no_user_apps">لا توجد تطبيقات مثبتة يدوياً</string>
   <string name="choose_shortcut_app">اختر تطبيق للاختصار</string>
   <string name="remove_shortcut">إزالة الاختصار</string>
   <string name="close">إغلاق</string>

@@ -55,6 +55,7 @@
 
   <!-- app drawer -->
   <string name="all_apps">All apps</string>
+  <string name="no_user_apps">No user-installed apps found</string>
   <string name="choose_shortcut_app">Choose an app for this shortcut</string>
   <string name="remove_shortcut">Remove shortcut</string>
   <string name="close">Close</string>
