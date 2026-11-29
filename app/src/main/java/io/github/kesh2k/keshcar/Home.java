@@ -1761,7 +1761,7 @@ public class Home extends Activity implements LocationListener {
       return;
     }
     if (norm.contains("التطبيقات") || norm.contains("البرامج")) {
-      showAppsDialog(0);
+      showAppGridModal(0, 0);
       updateVoiceActionFeedback("عرض التطبيقات...");
       ui.postDelayed(this::hideVoiceOverlay, 1200);
       return;
