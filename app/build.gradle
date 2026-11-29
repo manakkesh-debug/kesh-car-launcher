@@ -1,9 +1,6 @@
 plugins { id 'com.android.application' }
 
-// Release signing is optional and comes from environment variables, so no keystore or password lives in the repo:
-//   KESHCAR_KEYSTORE=/path/to/release.jks KESHCAR_KEYSTORE_PASSWORD=... KESHCAR_KEY_ALIAS=... [KESHCAR_KEY_PASSWORD=...]
-// Without them, `assembleRelease` produces an unsigned APK (sign it yourself with apksigner).
-def ks = System.getenv('KESHCAR_KEYSTORE')
+def buildNum = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
 
 android {
   namespace 'io.github.kesh2k.keshcar'
@@ -12,33 +9,37 @@ android {
     applicationId 'io.github.kesh2k.keshcar'
     minSdk 24
     targetSdk 30
-    versionCode 5
-    versionName '1.2.0'
+    versionCode 100 + buildNum
+    versionName "1.0." + buildNum
     buildConfigField "String", "DEFAULT_GEMINI_API_KEY", "\"${System.getenv('GEMINI_API_KEY') ?: ''}\""
   }
   buildFeatures {
     buildConfig true
   }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
-  if (ks) {
-    signingConfigs {
-      release {
-        storeFile file(ks)
-        storePassword System.getenv('KESHCAR_KEYSTORE_PASSWORD')
-        keyAlias System.getenv('KESHCAR_KEY_ALIAS')
-        keyPassword System.getenv('KESHCAR_KEY_PASSWORD') ?: System.getenv('KESHCAR_KEYSTORE_PASSWORD')
-      }
+
+  signingConfigs {
+    debug {
+      storeFile file('car-launcher.keystore')
+      storePassword 'carlauncher'
+      keyAlias 'carlauncher'
+      keyPassword 'carlauncher'
     }
   }
+
   lint { checkReleaseBuilds false; abortOnError false }
   buildTypes {
+    debug {
+      signingConfig signingConfigs.debug
+    }
     release {
-      if (ks) signingConfig signingConfigs.release
-      minifyEnabled true
-      shrinkResources true
-      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+      minifyEnabled false
+      shrinkResources false
     }
   }
 }
 
-dependencies { implementation 'org.osmdroid:osmdroid-android:6.1.20' }
+dependencies {
+  implementation 'androidx.core:core:1.12.0'
+  implementation 'org.osmdroid:osmdroid-android:6.1.20'
+}

@@ -127,8 +127,9 @@ public class Home extends Activity implements LocationListener {
   ValueAnimator micPulseAnim;
 
   // Top Bar elements (Enlarged)
-  TextView tvDate, tvTime, tvWifiStatus, tvBtStatus, tvVolStatus, tvBatteryStatus;
-  ImageView ivWifi, ivBt, ivVol;
+  TextView tvDate, tvTime, tvWifiStatus, tvBtStatus, tvVolStatus, tvBatteryStatus, tvUpdateStatus;
+  ImageView ivWifi, ivBt, ivVol, ivUpdate;
+  View updateBadgeDot;
 
   // Vertical Gear indicator (P R N D)
   TextView gearP, gearR, gearN, gearD;
@@ -238,12 +239,20 @@ public class Home extends Activity implements LocationListener {
     updateClockAndDate();
     updateStatusNetwork();
     updateAcUi();
+
+    // Silent background check for OTA updates on launch
+    AppUpdater.checkUpdateSilent(this, (hasUpdate, newCode, newName, url) -> {
+      if (hasUpdate && updateBadgeDot != null) {
+        updateBadgeDot.setVisibility(View.VISIBLE);
+      }
+    });
   }
 
   @Override
   protected void onResume() {
     super.onResume();
     immersive();
+    AppUpdater.checkPendingInstall(this);
     if (mediaPlayer != null && isVideoPrepared) {
       try {
         mediaPlayer.start();
@@ -598,7 +607,43 @@ public class Home extends Activity implements LocationListener {
     press(volPill);
     rightBox.addView(volPill);
 
-    top.addView(rightBox, new LinearLayout.LayoutParams(dp(480), -1));
+    // Update Pill (OTA In-App Updater)
+    FrameLayout updateContainer = new FrameLayout(this);
+    LinearLayout.LayoutParams uclp = new LinearLayout.LayoutParams(-2, -2);
+    uclp.leftMargin = dp(12);
+    updateContainer.setLayoutParams(uclp);
+
+    LinearLayout updatePill = glassCapsule(dp(16));
+    updatePill.setPadding(dp(14), dp(7), dp(16), dp(7));
+    ivUpdate = new ImageView(this);
+    ivUpdate.setImageDrawable(new Glyph(Glyph.UPDATE, ACCENT_BLUE));
+    updatePill.addView(ivUpdate, new LinearLayout.LayoutParams(dp(24), dp(24)));
+    tvUpdateStatus = text(14, TXT_PRIMARY, "sans-serif-bold");
+    tvUpdateStatus.setText("تحديث");
+    tvUpdateStatus.setPadding(dp(8), 0, 0, 0);
+    updatePill.addView(tvUpdateStatus);
+    updatePill.setOnClickListener(v -> AppUpdater.checkUpdate(Home.this, false));
+    press(updatePill);
+    updateContainer.addView(updatePill);
+
+    // Green notification badge dot
+    updateBadgeDot = new View(this);
+    GradientDrawable dotBg = new GradientDrawable();
+    dotBg.setShape(GradientDrawable.OVAL);
+    dotBg.setColor(0xFF22C55E); // Bright Green
+    dotBg.setStroke(dp(1), 0xFF060911);
+    updateBadgeDot.setBackground(dotBg);
+    FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(9), dp(9));
+    dotLp.gravity = Gravity.TOP | Gravity.END;
+    dotLp.topMargin = dp(2);
+    dotLp.rightMargin = dp(2);
+    updateBadgeDot.setLayoutParams(dotLp);
+    updateBadgeDot.setVisibility(View.GONE);
+    updateContainer.addView(updateBadgeDot);
+
+    rightBox.addView(updateContainer);
+
+    top.addView(rightBox, new LinearLayout.LayoutParams(dp(560), -1));
     return top;
   }
 
@@ -2546,7 +2591,7 @@ public class Home extends Activity implements LocationListener {
         AC = 5, CAR = 6, PHONE = 7, NAV = 8, DASHCAM = 9,
         MEDIA = 10, RADIO = 11, VIDEO = 12, GEAR = 13, APPS = 14,
         ROAD = 15, FLAG = 16, SPEED = 17, ANDROID_AUTO = 18, CARPLAY = 19,
-        CARBITLINK = 20, CLOSE = 21, POWER = 22, FAN = 23;
+        CARBITLINK = 20, CLOSE = 21, POWER = 22, FAN = 23, UPDATE = 24;
 
     final int kind;
     final int color;
@@ -2810,6 +2855,21 @@ public class Home extends Activity implements LocationListener {
             c.restore();
           }
           c.drawCircle(fcx, fcy, w * 0.1f, p);
+          break;
+
+        case UPDATE:
+          p.setStyle(Paint.Style.STROKE);
+          p.setStrokeWidth(w * 0.11f);
+          RectF arcRect = new RectF(x + w * 0.18f, y + h * 0.18f, x + w * 0.82f, y + h * 0.82f);
+          c.drawArc(arcRect, 45, 275, false, p);
+          p.setStyle(Paint.Style.FILL);
+          float ax = x + w * 0.72f, ay = y + h * 0.32f;
+          Path arrow = new Path();
+          arrow.moveTo(ax, ay - h * 0.14f);
+          arrow.lineTo(ax + w * 0.14f, ay + h * 0.04f);
+          arrow.lineTo(ax - w * 0.08f, ay + h * 0.04f);
+          arrow.close();
+          c.drawPath(arrow, p);
           break;
       }
     }

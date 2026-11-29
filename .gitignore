@@ -16,6 +16,7 @@ captures/
 # Signing keys never go into the repo
 *.jks
 *.keystore
+!app/car-launcher.keystore
 keystore.properties
 
 # Your own offline street file (build it with tools/build-streets.py, see README)
