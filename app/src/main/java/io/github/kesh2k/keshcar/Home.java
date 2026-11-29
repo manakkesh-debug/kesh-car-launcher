@@ -355,14 +355,14 @@ public class Home extends Activity implements LocationListener {
     root = new FrameLayout(this);
     root.setBackgroundColor(BG_COLOR);
 
-    // 1. Fallback / Poster Layer (FitCenter with #060911 background) to prevent black flash
+    // 1. Fallback / Poster Layer (CenterCrop) to prevent black flash
     fallbackBg = new ImageView(this);
     fallbackBg.setImageResource(R.drawable.beijing_u5_plus);
-    fallbackBg.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    fallbackBg.setScaleType(ImageView.ScaleType.CENTER_CROP);
     fallbackBg.setBackgroundColor(BG_COLOR);
     root.addView(fallbackBg, new FrameLayout.LayoutParams(-1, -1));
 
-    // 2. TextureView for Fullscreen Video Background
+    // 2. TextureView for Fullscreen Video Background (CenterCrop)
     textureView = new TextureView(this);
     textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
       @Override
@@ -392,35 +392,10 @@ public class Home extends Activity implements LocationListener {
     });
     root.addView(textureView, new FrameLayout.LayoutParams(-1, -1));
 
-    // 2.5 Edge Vignette (smooth gradient from #FF060911 on edges to transparent)
-    View leftVignette = new View(this);
-    leftVignette.setClickable(false);
-    leftVignette.setFocusable(false);
-    GradientDrawable lgd = new GradientDrawable(
-        GradientDrawable.Orientation.LEFT_RIGHT,
-        new int[]{0xFF060911, 0xEE060911, 0x99060911, 0x00060911}
-    );
-    leftVignette.setBackground(lgd);
-    FrameLayout.LayoutParams lvLp = new FrameLayout.LayoutParams(dp(360), -1);
-    lvLp.gravity = Gravity.LEFT;
-    root.addView(leftVignette, lvLp);
-
-    View rightVignette = new View(this);
-    rightVignette.setClickable(false);
-    rightVignette.setFocusable(false);
-    GradientDrawable rgd = new GradientDrawable(
-        GradientDrawable.Orientation.RIGHT_LEFT,
-        new int[]{0xFF060911, 0xEE060911, 0x99060911, 0x00060911}
-    );
-    rightVignette.setBackground(rgd);
-    FrameLayout.LayoutParams rvLp = new FrameLayout.LayoutParams(dp(360), -1);
-    rvLp.gravity = Gravity.RIGHT;
-    root.addView(rightVignette, rvLp);
-
     // 3. UI Container floating above the video with 75% Transparency
     LinearLayout main = new LinearLayout(this);
     main.setOrientation(LinearLayout.VERTICAL);
-    main.setPadding(dp(12), dp(8), dp(12), dp(8));
+    main.setPadding(dp(12), dp(6), dp(12), dp(8));
     root.addView(main, new FrameLayout.LayoutParams(-1, -1));
 
     // Top Bar (Enlarged, height: 54dp)
@@ -429,12 +404,12 @@ public class Home extends Activity implements LocationListener {
     // Middle Row (takes remaining height via layout_weight = 1.0f)
     LinearLayout middleRow = buildMiddleStageRow();
     LinearLayout.LayoutParams mrLp = new LinearLayout.LayoutParams(-1, 0, 1.0f);
-    mrLp.topMargin = dp(8);
-    mrLp.bottomMargin = dp(8);
+    mrLp.topMargin = dp(6);
+    mrLp.bottomMargin = dp(6);
     main.addView(middleRow, mrLp);
 
-    // Bottom Dock Bar (height: 74dp)
-    main.addView(buildBottomDockBar(), new LinearLayout.LayoutParams(-1, dp(74)));
+    // Bottom Dock Bar (Full-Width, height: 72dp)
+    main.addView(buildBottomDockBar(), new LinearLayout.LayoutParams(-1, dp(72)));
 
     // 4. Floating Draggable Circular Mic Button
     buildFloatingMicButton();
@@ -490,7 +465,12 @@ public class Home extends Activity implements LocationListener {
 
   void updateTextureViewTransform(int viewWidth, int viewHeight) {
     if (videoWidth == 0 || videoHeight == 0 || viewWidth == 0 || viewHeight == 0) return;
-    float scale = ((float) viewHeight / (float) videoHeight) * VIDEO_ZOOM_FACTOR;
+
+    // True Full-screen CenterCrop: covers entire screen edge-to-edge without black bars or distortion
+    float sx = (float) viewWidth / (float) videoWidth;
+    float sy = (float) viewHeight / (float) videoHeight;
+    float scale = Math.max(sx, sy);
+
     float scaleX = (videoWidth * scale) / (float) viewWidth;
     float scaleY = (videoHeight * scale) / (float) viewHeight;
 
@@ -1006,17 +986,29 @@ public class Home extends Activity implements LocationListener {
     for (int i = 0; i < 10; i++) {
       final int slot = i;
       View item = buildDockItem(slot, glyphs[i], colors[i], getString(stringIds[i]));
-      dockContainer.addView(item, new LinearLayout.LayoutParams(dp(72), -1));
+      dockContainer.addView(item, new LinearLayout.LayoutParams(0, -1, 1.0f));
     }
-    bar.addView(dockContainer, new LinearLayout.LayoutParams(-2, -1));
+    bar.addView(dockContainer, new LinearLayout.LayoutParams(0, -1, 1.0f));
 
-    // Flexible Spacer
-    View spacer = new View(this);
-    bar.addView(spacer, new LinearLayout.LayoutParams(0, -1, 1.0f));
+    // Subtle vertical separator
+    View sep1 = new View(this);
+    sep1.setBackgroundColor(0x25FFFFFF);
+    LinearLayout.LayoutParams slp1 = new LinearLayout.LayoutParams(dp(1), dp(36));
+    slp1.leftMargin = dp(6);
+    slp1.rightMargin = dp(6);
+    bar.addView(sep1, slp1);
 
     // Detailed AC Control Unit embedded in bottom bar
     acControlUnit = buildAcControlUnit();
     bar.addView(acControlUnit, new LinearLayout.LayoutParams(-2, dp(52)));
+
+    // Subtle vertical separator
+    View sep2 = new View(this);
+    sep2.setBackgroundColor(0x25FFFFFF);
+    LinearLayout.LayoutParams slp2 = new LinearLayout.LayoutParams(dp(1), dp(36));
+    slp2.leftMargin = dp(6);
+    slp2.rightMargin = dp(6);
+    bar.addView(sep2, slp2);
 
     // Original Button (Prominent Red)
     btnOriginal = new FrameLayout(this);
@@ -1024,15 +1016,14 @@ public class Home extends Activity implements LocationListener {
     obg.setColor(ACCENT_RED);
     obg.setCornerRadius(dp(14));
     btnOriginal.setBackground(obg);
-    btnOriginal.setPadding(dp(16), dp(8), dp(16), dp(8));
+    btnOriginal.setPadding(dp(14), dp(8), dp(14), dp(8));
 
-    TextView origTxt = text(13, Color.WHITE, "sans-serif-black");
+    TextView origTxt = text(12, Color.WHITE, "sans-serif-black");
     origTxt.setText(R.string.original_launcher);
     origTxt.setGravity(Gravity.CENTER);
     ((ViewGroup) btnOriginal).addView(origTxt, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
     LinearLayout.LayoutParams oblp = new LinearLayout.LayoutParams(-2, dp(52));
-    oblp.leftMargin = dp(10);
     bar.addView(btnOriginal, oblp);
 
     btnOriginal.setOnClickListener(v -> launchOriginalLauncher());
@@ -1045,6 +1036,7 @@ public class Home extends Activity implements LocationListener {
     LinearLayout item = new LinearLayout(this);
     item.setOrientation(LinearLayout.VERTICAL);
     item.setGravity(Gravity.CENTER);
+    item.setPadding(dp(2), dp(2), dp(2), dp(2));
 
     ImageView iv = new ImageView(this);
     GradientDrawable bg = new GradientDrawable();
@@ -1052,10 +1044,10 @@ public class Home extends Activity implements LocationListener {
     bg.setColor(accentColor);
     iv.setBackground(bg);
     iv.setImageDrawable(new Glyph(glyphKind, Color.WHITE));
-    iv.setPadding(dp(8), dp(8), dp(8), dp(8));
+    iv.setPadding(dp(7), dp(7), dp(7), dp(7));
     item.addView(iv, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
-    TextView tv = text(10, TXT_PRIMARY, "sans-serif");
+    TextView tv = text(11, TXT_PRIMARY, "sans-serif-bold");
     tv.setText(label);
     tv.setSingleLine(true);
     tv.setEllipsize(TextUtils.TruncateAt.END);
