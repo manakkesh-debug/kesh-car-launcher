@@ -1502,12 +1502,27 @@ public class Home extends Activity implements LocationListener {
     lblKey.setText("مفتاح API الخاص بالمزود المحدد:");
     layout.addView(lblKey);
 
+    final String defaultGemini = BuildConfig.DEFAULT_GEMINI_API_KEY != null ? BuildConfig.DEFAULT_GEMINI_API_KEY.trim() : "";
+    String currentGemini = VoiceCommandEngine.getPrefs(this).getString(VoiceCommandEngine.PREF_KEY_GEMINI, "");
+    String currentGroq = VoiceCommandEngine.getPrefs(this).getString(VoiceCommandEngine.PREF_KEY_GROQ, "");
+
     final EditText etKey = new EditText(this);
     etKey.setSingleLine(true);
     etKey.setTextColor(TXT_PRIMARY);
     etKey.setHintTextColor(0x77FFFFFF);
-    etKey.setText(VoiceCommandEngine.getApiKey(this));
-    etKey.setHint(rbGroq.isChecked() ? "gsk_..." : "AIzaSy...");
+
+    if (rbGroq.isChecked()) {
+      etKey.setText(currentGroq);
+      etKey.setHint("gsk_...");
+    } else {
+      if (!currentGemini.isEmpty()) {
+        etKey.setText(currentGemini);
+      } else if (!defaultGemini.isEmpty()) {
+        etKey.setHint("مفتاح النظام الافتراضي مفعّل تلقائياً");
+      } else {
+        etKey.setHint("AIzaSy...");
+      }
+    }
     layout.addView(etKey);
 
     rg.setOnCheckedChangeListener((group, checkedId) -> {
@@ -1515,13 +1530,23 @@ public class Home extends Activity implements LocationListener {
         etKey.setHint("gsk_...");
         etKey.setText(VoiceCommandEngine.getPrefs(Home.this).getString(VoiceCommandEngine.PREF_KEY_GROQ, ""));
       } else {
-        etKey.setHint("AIzaSy...");
-        etKey.setText(VoiceCommandEngine.getPrefs(Home.this).getString(VoiceCommandEngine.PREF_KEY_GEMINI, ""));
+        String saved = VoiceCommandEngine.getPrefs(Home.this).getString(VoiceCommandEngine.PREF_KEY_GEMINI, "");
+        if (!saved.isEmpty()) {
+          etKey.setText(saved);
+        } else if (!defaultGemini.isEmpty()) {
+          etKey.setText("");
+          etKey.setHint("مفتاح النظام الافتراضي مفعّل تلقائياً");
+        } else {
+          etKey.setText("");
+          etKey.setHint("AIzaSy...");
+        }
       }
     });
 
     TextView tvHelp = text(12, ACCENT_BLUE, "sans-serif");
-    tvHelp.setText("• مفتاح Gemini مجاني بالكامل من: aistudio.google.com\n• مفتاح Groq مجاني من: console.groq.com");
+    tvHelp.setText(!defaultGemini.isEmpty()
+        ? "• مفتاح Gemini الافتراضي مفعّل تلقائياً من النظام\n• يمكنك إدخال مفتاح مخصص من aistudio.google.com أو Groq من console.groq.com"
+        : "• مفتاح Gemini مجاني بالكامل من: aistudio.google.com\n• مفتاح Groq مجاني من: console.groq.com");
     tvHelp.setPadding(0, dp(10), 0, dp(4));
     layout.addView(tvHelp);
 

@@ -95,7 +95,13 @@ public class VoiceCommandEngine {
     if (PROVIDER_GROQ.equals(prov)) {
       return getPrefs(context).getString(PREF_KEY_GROQ, "");
     }
-    return getPrefs(context).getString(PREF_KEY_GEMINI, "");
+    String savedGemini = getPrefs(context).getString(PREF_KEY_GEMINI, "");
+    if (savedGemini != null && !savedGemini.trim().isEmpty()) {
+      return savedGemini.trim();
+    }
+    // Fallback to build-time injected default Gemini API key
+    String defaultKey = BuildConfig.DEFAULT_GEMINI_API_KEY;
+    return defaultKey != null ? defaultKey.trim() : "";
   }
 
   public static boolean hasApiKey(Context context) {
