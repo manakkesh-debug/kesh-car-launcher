@@ -58,7 +58,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.app.Dialog;
+import android.graphics.drawable.ColorDrawable;
 import android.widget.BaseAdapter;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridView;
@@ -66,6 +69,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -1060,14 +1064,21 @@ public class Home extends Activity implements LocationListener {
     item.addView(tv);
 
     item.setOnClickListener(v -> {
-      if (slot == 9) {
+      if (slot == 0) {
+        showCarControlModal();
+      } else if (slot == 9) {
         openFullAppDrawer();
       } else {
         launchDockSlot(slot);
       }
     });
 
-    if (slot != 9) {
+    if (slot == 0) {
+      item.setOnLongClickListener(v -> {
+        launchDockSlot(0);
+        return true;
+      });
+    } else if (slot != 9) {
       item.setOnLongClickListener(v -> {
         openAppPickerForSlot(TYPE_DOCK, slot);
         return true;
@@ -1194,7 +1205,7 @@ public class Home extends Activity implements LocationListener {
       sendAcPower(true);
     }
     acTemp = Math.max(16.0f, Math.min(30.0f, acTemp + delta));
-    sendAcTemp(acTemp);
+    sendAcTemp(acTemp, delta > 0);
     updateAcUi();
   }
 
@@ -1204,23 +1215,35 @@ public class Home extends Activity implements LocationListener {
       sendAcPower(true);
     }
     acFan = Math.max(1, Math.min(7, acFan + delta));
-    sendAcFan(acFan);
+    sendAcFan(acFan, delta > 0);
     updateAcUi();
   }
 
   void sendAcPower(boolean on) {
     prefs.edit().putBoolean("ac_power", on).apply();
-    // Hook ready for qg.canbus commands
+    if (on) {
+      CarHardwareController.acOn();
+    } else {
+      CarHardwareController.acPower();
+    }
   }
 
-  void sendAcTemp(float temp) {
+  void sendAcTemp(float temp, boolean isUp) {
     prefs.edit().putFloat("ac_temp", temp).apply();
-    // Hook ready for qg.canbus commands
+    if (isUp) {
+      CarHardwareController.acTempUp();
+    } else {
+      CarHardwareController.acTempDown();
+    }
   }
 
-  void sendAcFan(int fan) {
+  void sendAcFan(int fan, boolean isUp) {
     prefs.edit().putInt("ac_fan", fan).apply();
-    // Hook ready for qg.canbus commands
+    if (isUp) {
+      CarHardwareController.acFanUp();
+    } else {
+      CarHardwareController.acFanDown();
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -1673,20 +1696,197 @@ public class Home extends Activity implements LocationListener {
       }
     }
 
-    // 2. Air Conditioner (المكيف)
-    // Turn On
+    // 2. Car Hardware Controls (Beijing U5 Plus CANBUS)
+    // 2.1 Sunroof (السقف)
+    if (norm.contains("افتح السقف") || norm.contains("فتح السقف") || norm.contains("حل السقف")
+        || norm.contains("افتح فتحه السقف") || norm.contains("فتح فتحه السقف")
+        || norm.contains("افتح التنده") || norm.contains("فتح التنده")) {
+      CarHardwareController.openSunroof();
+      updateVoiceActionFeedback("جاري فتح فتحة السقف ☀️");
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+    if (norm.contains("سكر السقف") || norm.contains("اغلق السقف") || norm.contains("قفل السقف")
+        || norm.contains("سكر فتحه السقف") || norm.contains("اغلق فتحه السقف")
+        || norm.contains("سكر التنده") || norm.contains("قفل التنده")) {
+      CarHardwareController.closeSunroof();
+      updateVoiceActionFeedback("جاري إغلاق فتحة السقف");
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+
+    // 2.2 All Windows (جميع الشبابيك بتتابع 300ms)
+    if (norm.contains("افتح الشبابيك") || norm.contains("نزل الشبابيك") || norm.contains("افتح كل الشبابيك")
+        || norm.contains("نزل كل الشبابيك") || norm.contains("افتح النوافذ") || norm.contains("نزل النوافذ")
+        || norm.contains("فتح الشبابيك") || norm.contains("افتح الشباك كلها")) {
+      CarHardwareController.openAllWindows();
+      updateVoiceActionFeedback("جاري فتح جميع الشبابيك 🪟");
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+    if (norm.contains("سكر الشبابيك") || norm.contains("اغلق الشبابيك") || norm.contains("ارفع الشبابيك")
+        || norm.contains("سكر كل الشبابيك") || norm.contains("ارفع كل الشبابيك") || norm.contains("قفل الشبابيك")
+        || norm.contains("اغلق النوافذ") || norm.contains("ارفع النوافذ") || norm.contains("سكر الشباك كلها")) {
+      CarHardwareController.closeAllWindows();
+      updateVoiceActionFeedback("جاري إغلاق جميع الشبابيك");
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+
+    // 2.3 Individual Windows (النوافذ الفردية)
+    // Driver Window
+    if (norm.contains("شباك السائق") || norm.contains("شباك السواق") || norm.contains("شباكي") || norm.contains("نافذه السائق")) {
+      if (norm.contains("افتح") || norm.contains("نزل") || norm.contains("وطي") || norm.contains("فتح")) {
+        CarHardwareController.openDriverWindow();
+        updateVoiceActionFeedback("جاري فتح شباك السائق");
+      } else {
+        CarHardwareController.closeDriverWindow();
+        updateVoiceActionFeedback("جاري إغلاق شباك السائق");
+      }
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+    // Passenger Window
+    if (norm.contains("شباك الراكب") || norm.contains("شباك اللي جنبي") || norm.contains("نافذه الراكب")) {
+      if (norm.contains("افتح") || norm.contains("نزل") || norm.contains("وطي") || norm.contains("فتح")) {
+        CarHardwareController.openPassengerWindow();
+        updateVoiceActionFeedback("جاري فتح شباك الراكب");
+      } else {
+        CarHardwareController.closePassengerWindow();
+        updateVoiceActionFeedback("جاري إغلاق شباك الراكب");
+      }
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+    // Rear Left Window
+    if (norm.contains("خلفي يسار") || norm.contains("ورا يسار") || norm.contains("يسار ورا")) {
+      if (norm.contains("افتح") || norm.contains("نزل") || norm.contains("وطي") || norm.contains("شباك")) {
+        CarHardwareController.openRearLeftWindow();
+        updateVoiceActionFeedback("جاري فتح الشباك الخلفي يسار");
+      } else {
+        CarHardwareController.closeRearLeftWindow();
+        updateVoiceActionFeedback("جاري إغلاق الشباك الخلفي يسار");
+      }
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+    // Rear Right Window
+    if (norm.contains("خلفي يمين") || norm.contains("ورا يمين") || norm.contains("يمين ورا")) {
+      if (norm.contains("افتح") || norm.contains("نزل") || norm.contains("وطي") || norm.contains("شباك")) {
+        CarHardwareController.openRearRightWindow();
+        updateVoiceActionFeedback("جاري فتح الشباك الخلفي يمين");
+      } else {
+        CarHardwareController.closeRearRightWindow();
+        updateVoiceActionFeedback("جاري إغلاق الشباك الخلفي يمين");
+      }
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+
+    // 2.4 Doors & Central Lock (الأبواب والسنتر لوك)
+    if (norm.contains("قفل الابواب") || norm.contains("اقفل الابواب") || norm.contains("سكر الابواب")
+        || norm.contains("اغلق الابواب") || norm.contains("سنتر لوك") || norm.contains("قفل السياره") || norm.contains("سكر السياره")) {
+      CarHardwareController.lockDoors();
+      updateVoiceActionFeedback("تم قفل أبواب السيارة 🔒");
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+    if (norm.contains("افتح الابواب") || norm.contains("فك الابواب") || norm.contains("فتح الابواب")
+        || norm.contains("فك القفل") || norm.contains("افتح القفل") || norm.contains("فك سنتر لوك") || norm.contains("افتح سنتر لوك")) {
+      CarHardwareController.unlockDoors();
+      updateVoiceActionFeedback("تم فتح أبواب السيارة 🔓");
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+
+    // 2.5 Wipers (مسّاحات الزجاج)
+    if (norm.contains("شغل المساحات") || norm.contains("المساحات") || norm.contains("مساحات المطر") || norm.contains("شغل مساحات")) {
+      CarHardwareController.startWipers();
+      updateVoiceActionFeedback("تم تشغيل مسّاحات الزجاج 🌧️");
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+    if (norm.contains("طفي المساحات") || norm.contains("اطفي المساحات") || norm.contains("وقف المساحات") || norm.contains("ايقاف المساحات")) {
+      CarHardwareController.stopWipers();
+      updateVoiceActionFeedback("تم إيقاف مسّاحات الزجاج");
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+
+    // 2.6 Car Control Panel trigger
+    if (norm.contains("لوحه السياره") || norm.contains("تحكم السياره") || norm.contains("اوامر السياره") || norm.contains("لوحه التحكم")) {
+      showCarControlModal();
+      updateVoiceActionFeedback("جاري فتح لوحة التحكم بالسيارة 🚗");
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+
+    // 3. Air Conditioner & Climate (المكيف والتبريد)
+    // Max Cold
+    if (norm.contains("اقصى تبريد") || norm.contains("اعلى تبريد") || norm.contains("ماكس كولد") || norm.contains("max cold") || norm.contains("تبريد قوي")) {
+      CarHardwareController.acMaxCold();
+      CarHardwareController.acMaxFan();
+      acPower = true;
+      acTemp = 16.0f;
+      acFan = 7;
+      updateAcUi();
+      updateVoiceActionFeedback("تم تفعيل أقصى تبريد (MAX COLD) ❄");
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+    // Max Fan
+    if (norm.contains("اقصى مروحه") || norm.contains("اعلى مروحه") || norm.contains("سرع المروحه للاخر") || norm.contains("مروحه كامله")) {
+      CarHardwareController.acMaxFan();
+      acPower = true;
+      acFan = 7;
+      updateAcUi();
+      updateVoiceActionFeedback("تم رفع المروحة للأقصى 💨");
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+    // Defrost On
+    if (norm.contains("شغل ازاله الضباب") || norm.contains("ازاله الضباب") || norm.contains("ديفروست") || norm.contains("شغل الديفروست")) {
+      CarHardwareController.acDefrostOn();
+      updateVoiceActionFeedback("تم تشغيل إزالة الضباب ♨");
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+    // Defrost Off
+    if (norm.contains("طفي ازاله الضباب") || norm.contains("ايقاف ازاله الضباب") || norm.contains("وقف الديفروست")) {
+      CarHardwareController.acDefrostOff();
+      updateVoiceActionFeedback("تم إيقاف إزالة الضباب");
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+    // Recirculation On (هواء داخلي)
+    if (norm.contains("تدوير الهواء") || norm.contains("هواء داخلي") || norm.contains("قفل الهواء الخارجي")) {
+      CarHardwareController.acRecirculationOn();
+      updateVoiceActionFeedback("تم تفعيل تدوير الهواء الداخلي 🔄");
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+    // Recirculation Off (هواء خارجي)
+    if (norm.contains("هواء خارجي") || norm.contains("فتح الهواء الخارجي")) {
+      CarHardwareController.acRecirculationOff();
+      updateVoiceActionFeedback("تم فتح تدفق الهواء الخارجي");
+      ui.postDelayed(this::hideVoiceOverlay, 2000);
+      return;
+    }
+    // Turn On AC
     if (norm.contains("شغل المكيف") || norm.contains("افتح المكيف") || norm.contains("تشغيل المكيف")
         || norm.contains("شغل التكييف") || norm.contains("شغل ac") || norm.contains("شغل مكيف")) {
       if (!acPower) toggleAcPower();
+      else CarHardwareController.acOn();
       updateVoiceActionFeedback("تم تشغيل المكيف");
       ui.postDelayed(this::hideVoiceOverlay, 2000);
       return;
     }
-    // Turn Off
+    // Turn Off AC
     if (norm.contains("طفي المكيف") || norm.contains("اطفي المكيف") || norm.contains("اوقف المكيف")
         || norm.contains("وقف المكيف") || norm.contains("سكر المكيف") || norm.contains("اغلق المكيف")
         || norm.contains("طفي التكييف") || norm.contains("طفي ac") || norm.contains("طفي مكيف")) {
       if (acPower) toggleAcPower();
+      else CarHardwareController.acPower();
       updateVoiceActionFeedback("تم إيقاف المكيف");
       ui.postDelayed(this::hideVoiceOverlay, 2000);
       return;
@@ -2267,6 +2467,331 @@ public class Home extends Activity implements LocationListener {
     FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
     volumeOverlay.addView(card, clp);
     root.addView(volumeOverlay, new FrameLayout.LayoutParams(-1, -1));
+  }
+
+  // --------------------------------------------------------------------------
+  // Beijing U5 Plus Hardware Control Center (CANBUS)
+  // --------------------------------------------------------------------------
+
+  void showCarControlModal() {
+    final Dialog dialog = new Dialog(this);
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+    float d = density;
+    int dp8 = (int) (8 * d), dp12 = (int) (12 * d), dp16 = (int) (16 * d), dp20 = (int) (20 * d);
+
+    LinearLayout container = new LinearLayout(this);
+    container.setOrientation(LinearLayout.VERTICAL);
+    container.setPadding(dp20, dp16, dp20, dp16);
+
+    GradientDrawable bg = new GradientDrawable();
+    bg.setColor(0xF0070B14); // Dark luxury automotive glass
+    bg.setCornerRadius(18 * d);
+    bg.setStroke((int) (1.5f * d), 0x5538BDF8);
+    container.setBackground(bg);
+
+    // 1. Header Row
+    LinearLayout header = new LinearLayout(this);
+    header.setOrientation(LinearLayout.HORIZONTAL);
+    header.setGravity(Gravity.CENTER_VERTICAL);
+    header.setPadding(0, 0, 0, dp12);
+
+    ImageView ivCar = new ImageView(this);
+    ivCar.setImageDrawable(new Glyph(Glyph.CAR, ACCENT_BLUE));
+    header.addView(ivCar, new LinearLayout.LayoutParams((int) (28 * d), (int) (28 * d)));
+
+    LinearLayout titleBox = new LinearLayout(this);
+    titleBox.setOrientation(LinearLayout.VERTICAL);
+    titleBox.setPadding((int) (12 * d), 0, 0, 0);
+
+    TextView tvTitle = text(17, TXT_PRIMARY, "sans-serif-bold");
+    tvTitle.setText("التحكم في السيارة — Beijing U5 Plus");
+    titleBox.addView(tvTitle);
+
+    TextView tvSub = text(11, ACCENT_CYAN, "sans-serif");
+    tvSub.setText("أوامر هاردوير مباشرة عبر CANBUS بواسطة Root");
+    titleBox.addView(tvSub);
+
+    header.addView(titleBox, new LinearLayout.LayoutParams(0, -2, 1.0f));
+
+    // Button to open factory BAIC app
+    Button btnBaicApp = new Button(this);
+    btnBaicApp.setText("🚗 نظام BAIC الأصلي");
+    btnBaicApp.setTextColor(Color.WHITE);
+    btnBaicApp.setTextSize(12);
+    GradientDrawable baicBg = new GradientDrawable();
+    baicBg.setColor(0x350284C7);
+    baicBg.setCornerRadius(10 * d);
+    baicBg.setStroke((int) (1 * d), 0x6638BDF8);
+    btnBaicApp.setBackground(baicBg);
+    btnBaicApp.setPadding(dp12, (int) (6 * d), dp12, (int) (6 * d));
+    btnBaicApp.setOnClickListener(v -> {
+      dialog.dismiss();
+      launchDockSlot(0);
+    });
+    header.addView(btnBaicApp);
+
+    // Close button
+    ImageView ivClose = new ImageView(this);
+    ivClose.setImageDrawable(new Glyph(Glyph.CLOSE, TXT_MUTED));
+    ivClose.setPadding(dp8, dp8, dp8, dp8);
+    LinearLayout.LayoutParams clpClose = new LinearLayout.LayoutParams((int) (32 * d), (int) (32 * d));
+    clpClose.leftMargin = dp12;
+    ivClose.setLayoutParams(clpClose);
+    ivClose.setOnClickListener(v -> dialog.dismiss());
+    header.addView(ivClose);
+
+    container.addView(header);
+
+    // Divider
+    View divider = new View(this);
+    divider.setBackgroundColor(0x3338BDF8);
+    container.addView(divider, new LinearLayout.LayoutParams(-1, (int) (1 * d)));
+
+    // ScrollView for controls
+    ScrollView scroll = new ScrollView(this);
+    scroll.setVerticalScrollBarEnabled(false);
+    LinearLayout content = new LinearLayout(this);
+    content.setOrientation(LinearLayout.VERTICAL);
+    content.setPadding(0, dp12, 0, 0);
+
+    // SECTION 1: Sunroof (فتحة السقف)
+    content.addView(createSectionHeader("☀️ فتحة السقف"));
+    LinearLayout rowSunroof = new LinearLayout(this);
+    rowSunroof.setOrientation(LinearLayout.HORIZONTAL);
+    rowSunroof.addView(createCarButton("فتح السقف", 0x3310B981, 0xFF34D399, v -> {
+      CarHardwareController.openSunroof();
+      Toast.makeText(Home.this, "جاري فتح السقف", Toast.LENGTH_SHORT).show();
+    }), new LinearLayout.LayoutParams(0, (int) (44 * d), 1.0f));
+
+    View s1 = new View(this);
+    rowSunroof.addView(s1, new LinearLayout.LayoutParams(dp12, -1));
+
+    rowSunroof.addView(createCarButton("إغلاق السقف", 0x33EF4444, 0xFFF87171, v -> {
+      CarHardwareController.closeSunroof();
+      Toast.makeText(Home.this, "جاري إغلاق السقف", Toast.LENGTH_SHORT).show();
+    }), new LinearLayout.LayoutParams(0, (int) (44 * d), 1.0f));
+    content.addView(rowSunroof);
+
+    // SECTION 2: Windows (نوافذ السيارة)
+    content.addView(createSectionHeader("🪟 نوافذ السيارة (الشبابيك)"));
+    LinearLayout rowAllWindows = new LinearLayout(this);
+    rowAllWindows.setOrientation(LinearLayout.HORIZONTAL);
+    rowAllWindows.addView(createCarButton("فتح جميع النوافذ (بالتتابع)", 0x330284C7, 0xFF38BDF8, v -> {
+      CarHardwareController.openAllWindows();
+      Toast.makeText(Home.this, "جاري فتح جميع الشبابيك بتتابع 300ms", Toast.LENGTH_SHORT).show();
+    }), new LinearLayout.LayoutParams(0, (int) (44 * d), 1.0f));
+
+    View s2 = new View(this);
+    rowAllWindows.addView(s2, new LinearLayout.LayoutParams(dp12, -1));
+
+    rowAllWindows.addView(createCarButton("إغلاق جميع النوافذ (بالتتابع)", 0x33EF4444, 0xFFF87171, v -> {
+      CarHardwareController.closeAllWindows();
+      Toast.makeText(Home.this, "جاري إغلاق جميع الشبابيك بتتابع 300ms", Toast.LENGTH_SHORT).show();
+    }), new LinearLayout.LayoutParams(0, (int) (44 * d), 1.0f));
+    content.addView(rowAllWindows);
+
+    // Individual Windows 4x2
+    LinearLayout rowIndivWindows = new LinearLayout(this);
+    rowIndivWindows.setOrientation(LinearLayout.HORIZONTAL);
+    rowIndivWindows.setPadding(0, dp8, 0, 0);
+
+    // Driver Window
+    rowIndivWindows.addView(createWindowControlPair("السائق",
+        v -> { CarHardwareController.openDriverWindow(); Toast.makeText(Home.this, "فتح شباك السائق", Toast.LENGTH_SHORT).show(); },
+        v -> { CarHardwareController.closeDriverWindow(); Toast.makeText(Home.this, "إغلاق شباك السائق", Toast.LENGTH_SHORT).show(); }),
+        new LinearLayout.LayoutParams(0, -2, 1.0f));
+
+    View s3 = new View(this);
+    rowIndivWindows.addView(s3, new LinearLayout.LayoutParams(dp8, -1));
+
+    // Passenger Window
+    rowIndivWindows.addView(createWindowControlPair("الراكب",
+        v -> { CarHardwareController.openPassengerWindow(); Toast.makeText(Home.this, "فتح شباك الراكب", Toast.LENGTH_SHORT).show(); },
+        v -> { CarHardwareController.closePassengerWindow(); Toast.makeText(Home.this, "إغلاق شباك الراكب", Toast.LENGTH_SHORT).show(); }),
+        new LinearLayout.LayoutParams(0, -2, 1.0f));
+
+    View s4 = new View(this);
+    rowIndivWindows.addView(s4, new LinearLayout.LayoutParams(dp8, -1));
+
+    // Rear Left
+    rowIndivWindows.addView(createWindowControlPair("خلفي يسار",
+        v -> { CarHardwareController.openRearLeftWindow(); Toast.makeText(Home.this, "فتح شباك خلفي يسار", Toast.LENGTH_SHORT).show(); },
+        v -> { CarHardwareController.closeRearLeftWindow(); Toast.makeText(Home.this, "إغلاق شباك خلفي يسار", Toast.LENGTH_SHORT).show(); }),
+        new LinearLayout.LayoutParams(0, -2, 1.0f));
+
+    View s5 = new View(this);
+    rowIndivWindows.addView(s5, new LinearLayout.LayoutParams(dp8, -1));
+
+    // Rear Right
+    rowIndivWindows.addView(createWindowControlPair("خلفي يمين",
+        v -> { CarHardwareController.openRearRightWindow(); Toast.makeText(Home.this, "فتح شباك خلفي يمين", Toast.LENGTH_SHORT).show(); },
+        v -> { CarHardwareController.closeRearRightWindow(); Toast.makeText(Home.this, "إغلاق شباك خلفي يمين", Toast.LENGTH_SHORT).show(); }),
+        new LinearLayout.LayoutParams(0, -2, 1.0f));
+
+    content.addView(rowIndivWindows);
+
+    // SECTION 3: Doors & Wipers (الأبواب والمسّاحات)
+    content.addView(createSectionHeader("🔒 الأبواب والمسّاحات"));
+    LinearLayout rowDoorsWipers = new LinearLayout(this);
+    rowDoorsWipers.setOrientation(LinearLayout.HORIZONTAL);
+
+    rowDoorsWipers.addView(createCarButton("قفل الأبواب", 0x33EF4444, 0xFFF87171, v -> {
+      CarHardwareController.lockDoors();
+      Toast.makeText(Home.this, "تم قفل الأبواب 🔒", Toast.LENGTH_SHORT).show();
+    }), new LinearLayout.LayoutParams(0, (int) (42 * d), 1.0f));
+
+    View s6 = new View(this);
+    rowDoorsWipers.addView(s6, new LinearLayout.LayoutParams(dp8, -1));
+
+    rowDoorsWipers.addView(createCarButton("فتح الأبواب", 0x3310B981, 0xFF34D399, v -> {
+      CarHardwareController.unlockDoors();
+      Toast.makeText(Home.this, "تم فتح الأبواب 🔓", Toast.LENGTH_SHORT).show();
+    }), new LinearLayout.LayoutParams(0, (int) (42 * d), 1.0f));
+
+    View s7 = new View(this);
+    rowDoorsWipers.addView(s7, new LinearLayout.LayoutParams(dp8, -1));
+
+    rowDoorsWipers.addView(createCarButton("تشغيل المسّاحات", 0x330284C7, 0xFF38BDF8, v -> {
+      CarHardwareController.startWipers();
+      Toast.makeText(Home.this, "تم تشغيل المسّاحات 🌧️", Toast.LENGTH_SHORT).show();
+    }), new LinearLayout.LayoutParams(0, (int) (42 * d), 1.0f));
+
+    View s8 = new View(this);
+    rowDoorsWipers.addView(s8, new LinearLayout.LayoutParams(dp8, -1));
+
+    rowDoorsWipers.addView(createCarButton("إيقاف المسّاحات", 0x33475569, 0xFFCBD5E1, v -> {
+      CarHardwareController.stopWipers();
+      Toast.makeText(Home.this, "تم إيقاف المسّاحات", Toast.LENGTH_SHORT).show();
+    }), new LinearLayout.LayoutParams(0, (int) (42 * d), 1.0f));
+
+    content.addView(rowDoorsWipers);
+
+    // SECTION 4: Fast AC (المكيف السريع)
+    content.addView(createSectionHeader("❄️ المكيف والتهوية السريعة"));
+    LinearLayout rowFastAc = new LinearLayout(this);
+    rowFastAc.setOrientation(LinearLayout.HORIZONTAL);
+
+    rowFastAc.addView(createCarButton("أقصى تبريد (MAX COLD)", 0x400284C7, 0xFF38BDF8, v -> {
+      CarHardwareController.acMaxCold();
+      CarHardwareController.acMaxFan();
+      acPower = true;
+      acTemp = 16.0f;
+      acFan = 7;
+      updateAcUi();
+      Toast.makeText(Home.this, "تم تفعيل أقصى تبريد ❄", Toast.LENGTH_SHORT).show();
+    }), new LinearLayout.LayoutParams(0, (int) (42 * d), 1.2f));
+
+    View s9 = new View(this);
+    rowFastAc.addView(s9, new LinearLayout.LayoutParams(dp8, -1));
+
+    rowFastAc.addView(createCarButton("أقصى مروحة (MAX FAN)", 0x33F59E0B, 0xFFFBBF24, v -> {
+      CarHardwareController.acMaxFan();
+      acPower = true;
+      acFan = 7;
+      updateAcUi();
+      Toast.makeText(Home.this, "تم رفع المروحة للأقصى 💨", Toast.LENGTH_SHORT).show();
+    }), new LinearLayout.LayoutParams(0, (int) (42 * d), 1.2f));
+
+    View s10 = new View(this);
+    rowFastAc.addView(s10, new LinearLayout.LayoutParams(dp8, -1));
+
+    rowFastAc.addView(createCarButton("إزالة الضباب", 0x33EC4899, 0xFFF472B6, v -> {
+      CarHardwareController.acDefrostOn();
+      Toast.makeText(Home.this, "تم تشغيل إزالة الضباب ♨", Toast.LENGTH_SHORT).show();
+    }), new LinearLayout.LayoutParams(0, (int) (42 * d), 1.0f));
+
+    View s11 = new View(this);
+    rowFastAc.addView(s11, new LinearLayout.LayoutParams(dp8, -1));
+
+    rowFastAc.addView(createCarButton("تدوير داخلي", 0x3310B981, 0xFF34D399, v -> {
+      CarHardwareController.acRecirculationOn();
+      Toast.makeText(Home.this, "تدوير الهواء الداخلي 🔄", Toast.LENGTH_SHORT).show();
+    }), new LinearLayout.LayoutParams(0, (int) (42 * d), 1.0f));
+
+    content.addView(rowFastAc);
+
+    scroll.addView(content);
+    container.addView(scroll, new LinearLayout.LayoutParams(-1, (int) (380 * d)));
+
+    dialog.setContentView(container, new ViewGroup.LayoutParams((int) (840 * d), ViewGroup.LayoutParams.WRAP_CONTENT));
+    if (dialog.getWindow() != null) {
+      dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+    }
+    dialog.show();
+  }
+
+  View createSectionHeader(String title) {
+    TextView tv = text(13, ACCENT_BLUE, "sans-serif-bold");
+    tv.setText(title);
+    tv.setPadding(0, dp(10), 0, dp(6));
+    return tv;
+  }
+
+  Button createCarButton(String label, int bgColor, int textColor, View.OnClickListener onClick) {
+    Button btn = new Button(this);
+    btn.setText(label);
+    btn.setTextColor(textColor);
+    btn.setTextSize(13);
+    btn.setTypeface(Typeface.create("sans-serif-bold", Typeface.BOLD));
+    GradientDrawable bg = new GradientDrawable();
+    bg.setColor(bgColor);
+    bg.setCornerRadius(dp(10));
+    bg.setStroke(dp(1), textColor & 0x55FFFFFF);
+    btn.setBackground(bg);
+    btn.setOnClickListener(onClick);
+    press(btn);
+    return btn;
+  }
+
+  View createWindowControlPair(String name, View.OnClickListener onOpen, View.OnClickListener onClose) {
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setPadding(dp(6), dp(6), dp(6), dp(6));
+    GradientDrawable bg = new GradientDrawable();
+    bg.setColor(0x20FFFFFF);
+    bg.setCornerRadius(dp(10));
+    bg.setStroke(dp(1), 0x22FFFFFF);
+    box.setBackground(bg);
+
+    TextView title = text(12, TXT_PRIMARY, "sans-serif-medium");
+    title.setText(name);
+    title.setGravity(Gravity.CENTER);
+    title.setPadding(0, 0, 0, dp(4));
+    box.addView(title);
+
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+
+    Button btnOpen = new Button(this);
+    btnOpen.setText("فتح");
+    btnOpen.setTextColor(0xFF38BDF8);
+    btnOpen.setTextSize(12);
+    GradientDrawable obg = new GradientDrawable();
+    obg.setColor(0x330284C7);
+    obg.setCornerRadius(dp(6));
+    btnOpen.setBackground(obg);
+    btnOpen.setPadding(0, 0, 0, 0);
+    btnOpen.setOnClickListener(onOpen);
+    row.addView(btnOpen, new LinearLayout.LayoutParams(0, dp(32), 1.0f));
+
+    View sp = new View(this);
+    row.addView(sp, new LinearLayout.LayoutParams(dp(4), -1));
+
+    Button btnClose = new Button(this);
+    btnClose.setText("إغلاق");
+    btnClose.setTextColor(0xFFF87171);
+    btnClose.setTextSize(12);
+    GradientDrawable cbg = new GradientDrawable();
+    cbg.setColor(0x33EF4444);
+    cbg.setCornerRadius(dp(6));
+    btnClose.setBackground(cbg);
+    btnClose.setPadding(0, 0, 0, 0);
+    btnClose.setOnClickListener(onClose);
+    row.addView(btnClose, new LinearLayout.LayoutParams(0, dp(32), 1.0f));
+
+    box.addView(row);
+    return box;
   }
 
   // --------------------------------------------------------------------------
