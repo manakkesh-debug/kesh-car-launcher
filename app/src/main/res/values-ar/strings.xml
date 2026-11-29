@@ -61,4 +61,9 @@
   <string name="where_to">إلى أين؟</string>
   <string name="you_are_on">أنت في</string>
   <string name="searching_gps">جاري البحث عن GPS…</string>
+  <string name="voice_listening">تحدث الآن...</string>
+  <string name="voice_listening_hint">جاري الاستماع للأوامر...</string>
+  <string name="voice_no_engine">يرجى تثبيت خدمة صوت Google لتفعيل الأوامر الصوتية العربية</string>
+  <string name="voice_need_permission">يرجى منح إذن الميكروفون لتفعيل الأوامر الصوتية</string>
+  <string name="voice_no_match">لم يتم التعرف على الصوت، حاول ثانية</string>
 </resources>

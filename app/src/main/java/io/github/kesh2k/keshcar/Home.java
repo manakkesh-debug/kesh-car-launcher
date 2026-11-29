@@ -1,8 +1,12 @@
 package io.github.kesh2k.keshcar;
 
+import android.Manifest;
+import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
+import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -34,13 +38,16 @@ import android.media.MediaPlayer;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
+import android.net.Uri;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -79,7 +86,8 @@ import java.util.Set;
  */
 public class Home extends Activity implements LocationListener {
 
-  static final int BG_COLOR = 0xFF0B0E14;
+  private static final float VIDEO_ZOOM_FACTOR = 1.05f;
+  static final int BG_COLOR = 0xFF060911; // Dark obsidian #060911
   static final int CARD_BG = 0x400B1220; // 75% transparent (25% opacity dark obsidian glass)
   static final int CARD_BORDER = 0x35FFFFFF; // Subtle soft border
   static final int ACCENT_CYAN = 0xFF06B6D4;
@@ -108,6 +116,19 @@ public class Home extends Activity implements LocationListener {
   FrameLayout drawerOverlay;
   FrameLayout volumeOverlay;
   ImageView floatingMicBtn;
+
+  // Voice Assistant elements
+  private static final int REQ_AUDIO_PERMISSION = 2001;
+  private static final int REQ_SPEECH_INPUT = 2002;
+  SpeechRecognizer speechRecognizer;
+  Intent speechRecognizerIntent;
+  boolean isListening = false;
+  FrameLayout voiceOverlay;
+  TextView tvVoiceStatus;
+  TextView tvVoiceCapturedText;
+  TextView tvVoiceActionFeedback;
+  ImageView ivVoiceIcon;
+  ValueAnimator micPulseAnim;
 
   // Top Bar elements (Enlarged)
   TextView tvDate, tvTime, tvWifiStatus, tvBtStatus, tvVolStatus, tvBatteryStatus;
@@ -245,6 +266,10 @@ public class Home extends Activity implements LocationListener {
         if (mediaPlayer.isPlaying()) mediaPlayer.pause();
       } catch (Exception ignored) {}
     }
+    if (isListening) {
+      stopVoiceAssistantListening();
+      hideVoiceOverlay();
+    }
   }
 
   @Override
@@ -257,6 +282,14 @@ public class Home extends Activity implements LocationListener {
       } catch (Exception ignored) {}
       mediaPlayer = null;
     }
+    if (speechRecognizer != null) {
+      try {
+        speechRecognizer.cancel();
+        speechRecognizer.destroy();
+      } catch (Exception ignored) {}
+      speechRecognizer = null;
+    }
+    stopMicPulseAnimation();
     super.onDestroy();
   }
 
@@ -269,7 +302,35 @@ public class Home extends Activity implements LocationListener {
   }
 
   @Override
+  public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+    if (requestCode == REQ_AUDIO_PERMISSION) {
+      if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+        startVoiceAssistantListening();
+      } else {
+        Toast.makeText(this, getString(R.string.voice_need_permission), Toast.LENGTH_LONG).show();
+      }
+    }
+  }
+
+  @Override
+  protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    super.onActivityResult(requestCode, resultCode, data);
+    if (requestCode == REQ_SPEECH_INPUT && resultCode == RESULT_OK && data != null) {
+      ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+      if (matches != null && !matches.isEmpty()) {
+        showVoiceOverlay();
+        handleVoiceCommand(matches.get(0));
+      }
+    }
+  }
+
+  @Override
   public void onBackPressed() {
+    if (voiceOverlay != null && voiceOverlay.getVisibility() == View.VISIBLE) {
+      hideVoiceOverlay();
+      return;
+    }
     if (drawerOverlay != null && drawerOverlay.getVisibility() == View.VISIBLE) {
       drawerOverlay.setVisibility(View.GONE);
       return;
@@ -292,17 +353,18 @@ public class Home extends Activity implements LocationListener {
   }
 
   // --------------------------------------------------------------------------
-  // Master Layout Builder (Full-Screen Video Layer + 75% Transparent UI)
+  // Master Layout Builder (Full-Screen Video Layer + Edge Vignette + 75% Glass UI)
   // --------------------------------------------------------------------------
 
   View buildDashboard() {
     root = new FrameLayout(this);
     root.setBackgroundColor(BG_COLOR);
 
-    // 1. Fallback / Poster Layer (CenterCrop) to prevent black flash
+    // 1. Fallback / Poster Layer (FitCenter with #060911 background) to prevent black flash
     fallbackBg = new ImageView(this);
     fallbackBg.setImageResource(R.drawable.beijing_u5_plus);
-    fallbackBg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    fallbackBg.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    fallbackBg.setBackgroundColor(BG_COLOR);
     root.addView(fallbackBg, new FrameLayout.LayoutParams(-1, -1));
 
     // 2. TextureView for Fullscreen Video Background
@@ -335,6 +397,31 @@ public class Home extends Activity implements LocationListener {
     });
     root.addView(textureView, new FrameLayout.LayoutParams(-1, -1));
 
+    // 2.5 Edge Vignette (smooth gradient from #FF060911 on edges to transparent)
+    View leftVignette = new View(this);
+    leftVignette.setClickable(false);
+    leftVignette.setFocusable(false);
+    GradientDrawable lgd = new GradientDrawable(
+        GradientDrawable.Orientation.LEFT_RIGHT,
+        new int[]{0xFF060911, 0xEE060911, 0x99060911, 0x00060911}
+    );
+    leftVignette.setBackground(lgd);
+    FrameLayout.LayoutParams lvLp = new FrameLayout.LayoutParams(dp(360), -1);
+    lvLp.gravity = Gravity.LEFT;
+    root.addView(leftVignette, lvLp);
+
+    View rightVignette = new View(this);
+    rightVignette.setClickable(false);
+    rightVignette.setFocusable(false);
+    GradientDrawable rgd = new GradientDrawable(
+        GradientDrawable.Orientation.RIGHT_LEFT,
+        new int[]{0xFF060911, 0xEE060911, 0x99060911, 0x00060911}
+    );
+    rightVignette.setBackground(rgd);
+    FrameLayout.LayoutParams rvLp = new FrameLayout.LayoutParams(dp(360), -1);
+    rvLp.gravity = Gravity.RIGHT;
+    root.addView(rightVignette, rvLp);
+
     // 3. UI Container floating above the video with 75% Transparency
     LinearLayout main = new LinearLayout(this);
     main.setOrientation(LinearLayout.VERTICAL);
@@ -357,11 +444,14 @@ public class Home extends Activity implements LocationListener {
     // 4. Floating Draggable Circular Mic Button
     buildFloatingMicButton();
 
+    // 5. Floating Voice Assistant Overlay Card
+    buildVoiceOverlay();
+
     return root;
   }
 
   // --------------------------------------------------------------------------
-  // Full-Screen Video Background Engine (CenterCrop via Matrix)
+  // Full-Screen Video Background Engine (FitHeight via Matrix + Zoom Factor)
   // --------------------------------------------------------------------------
 
   void initVideoPlayer(Surface surface, int width, int height) {
@@ -405,16 +495,9 @@ public class Home extends Activity implements LocationListener {
 
   void updateTextureViewTransform(int viewWidth, int viewHeight) {
     if (videoWidth == 0 || videoHeight == 0 || viewWidth == 0 || viewHeight == 0) return;
-    float scaleX = 1.0f;
-    float scaleY = 1.0f;
-    float viewRatio = (float) viewWidth / (float) viewHeight;
-    float videoRatio = (float) videoWidth / (float) videoHeight;
-
-    if (viewRatio > videoRatio) {
-      scaleY = viewRatio / videoRatio;
-    } else {
-      scaleX = videoRatio / viewRatio;
-    }
+    float scale = ((float) viewHeight / (float) videoHeight) * VIDEO_ZOOM_FACTOR;
+    float scaleX = (videoWidth * scale) / (float) viewWidth;
+    float scaleY = (videoHeight * scale) / (float) viewHeight;
 
     Matrix matrix = new Matrix();
     matrix.setScale(scaleX, scaleY, viewWidth / 2f, viewHeight / 2f);
@@ -824,7 +907,7 @@ public class Home extends Activity implements LocationListener {
             view.setAlpha(1.0f);
             float dist = (float) Math.hypot(view.getX() - startX, view.getY() - startY);
             if (dist < dp(10) && (System.currentTimeMillis() - startTime) < 400) {
-              launchVoiceAssistant();
+              startVoiceAssistantListening();
             } else {
               prefs.edit().putFloat("mic_pos_x", view.getX()).putFloat("mic_pos_y", view.getY()).apply();
             }
@@ -1151,26 +1234,574 @@ public class Home extends Activity implements LocationListener {
     }
   }
 
-  void launchVoiceAssistant() {
+  // --------------------------------------------------------------------------
+  // Arabic Voice Assistant Engine (SpeechRecognizer + Custom Arabic NLP Parser)
+  // --------------------------------------------------------------------------
+
+  void buildVoiceOverlay() {
+    voiceOverlay = new FrameLayout(this);
+    voiceOverlay.setBackgroundColor(0x99000000); // 60% dimming backdrop
+    voiceOverlay.setVisibility(View.GONE);
+    voiceOverlay.setOnClickListener(v -> hideVoiceOverlay());
+
+    // Center dialog card (Luxury obsidian glass with cyan stroke)
+    LinearLayout card = new LinearLayout(this);
+    card.setOrientation(LinearLayout.VERTICAL);
+    card.setGravity(Gravity.CENTER_HORIZONTAL);
+    card.setPadding(dp(28), dp(20), dp(28), dp(22));
+    card.setClickable(true);
+
+    GradientDrawable cbg = new GradientDrawable();
+    cbg.setColor(0xF00A101D);
+    cbg.setCornerRadius(dp(24));
+    cbg.setStroke(dp(2), 0x7006B6D4);
+    card.setBackground(cbg);
+
+    // Header with Close 'X' button
+    LinearLayout header = new LinearLayout(this);
+    header.setOrientation(LinearLayout.HORIZONTAL);
+    header.setGravity(Gravity.CENTER_VERTICAL);
+
+    TextView title = text(17, ACCENT_BLUE, "sans-serif-black");
+    title.setText(R.string.voice_assistant);
+    header.addView(title, new LinearLayout.LayoutParams(0, -2, 1.0f));
+
+    ImageView closeBtn = new ImageView(this);
+    closeBtn.setImageDrawable(new Glyph(Glyph.CLOSE, TXT_MUTED));
+    closeBtn.setPadding(dp(6), dp(6), dp(6), dp(6));
+    closeBtn.setOnClickListener(v -> hideVoiceOverlay());
+    header.addView(closeBtn, new LinearLayout.LayoutParams(dp(32), dp(32)));
+
+    card.addView(header, new LinearLayout.LayoutParams(-1, -2));
+
+    // Glowing animated mic icon in center
+    ivVoiceIcon = new ImageView(this);
+    GradientDrawable micBg = new GradientDrawable();
+    micBg.setShape(GradientDrawable.OVAL);
+    micBg.setColor(ACCENT_CYAN);
+    ivVoiceIcon.setBackground(micBg);
+    ivVoiceIcon.setImageDrawable(new Glyph(Glyph.MIC, Color.WHITE));
+    ivVoiceIcon.setPadding(dp(16), dp(16), dp(16), dp(16));
+    LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(dp(64), dp(64));
+    ivLp.topMargin = dp(16);
+    ivLp.bottomMargin = dp(12);
+    card.addView(ivVoiceIcon, ivLp);
+
+    // Status: "تحدث الآن..."
+    tvVoiceStatus = text(18, ACCENT_CYAN, "sans-serif-bold");
+    tvVoiceStatus.setText(R.string.voice_listening);
+    tvVoiceStatus.setGravity(Gravity.CENTER);
+    card.addView(tvVoiceStatus, new LinearLayout.LayoutParams(-1, -2));
+
+    // Live Recognized Text: "..."
+    tvVoiceCapturedText = text(22, TXT_PRIMARY, "sans-serif-black");
+    tvVoiceCapturedText.setText("...");
+    tvVoiceCapturedText.setGravity(Gravity.CENTER);
+    LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(-1, -2);
+    capLp.topMargin = dp(10);
+    capLp.bottomMargin = dp(6);
+    card.addView(tvVoiceCapturedText, capLp);
+
+    // Action Feedback: e.g. "تم تشغيل المكيف"
+    tvVoiceActionFeedback = text(16, ACCENT_AMBER, "sans-serif-bold");
+    tvVoiceActionFeedback.setText("");
+    tvVoiceActionFeedback.setGravity(Gravity.CENTER);
+    card.addView(tvVoiceActionFeedback, new LinearLayout.LayoutParams(-1, -2));
+
+    // Quick Command Hints at bottom
+    TextView hints = text(13, TXT_MUTED, "sans-serif");
+    hints.setText("الأوامر: شغّل/اطفي المكيف · ارفع/نزل الحرارة · علي/وطي الصوت · وديني على... · افتح الخرائط/الموسيقى");
+    hints.setGravity(Gravity.CENTER);
+    hints.setAlpha(0.7f);
+    LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(-1, -2);
+    hLp.topMargin = dp(14);
+    card.addView(hints, hLp);
+
+    FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(dp(640), -2);
+    cardLp.gravity = Gravity.CENTER;
+    voiceOverlay.addView(card, cardLp);
+
+    root.addView(voiceOverlay, new FrameLayout.LayoutParams(-1, -1));
+  }
+
+  void showVoiceOverlay() {
+    if (voiceOverlay != null) {
+      voiceOverlay.setVisibility(View.VISIBLE);
+      tvVoiceStatus.setText(R.string.voice_listening);
+      tvVoiceCapturedText.setText("...");
+      tvVoiceActionFeedback.setText("");
+      if (ivVoiceIcon != null) {
+        GradientDrawable bg = (GradientDrawable) ivVoiceIcon.getBackground();
+        if (bg != null) bg.setColor(ACCENT_CYAN);
+      }
+    }
+  }
+
+  void hideVoiceOverlay() {
+    stopVoiceAssistantListening();
+    if (voiceOverlay != null) {
+      voiceOverlay.setVisibility(View.GONE);
+    }
+  }
+
+  void startMicPulseAnimation() {
+    if (micPulseAnim != null) micPulseAnim.cancel();
+    if (floatingMicBtn != null) {
+      GradientDrawable bg = (GradientDrawable) floatingMicBtn.getBackground();
+      if (bg != null) bg.setColor(0xFFEF4444); // Red indicator while listening
+    }
+    micPulseAnim = ValueAnimator.ofFloat(1.0f, 1.2f, 1.0f);
+    micPulseAnim.setDuration(1000);
+    micPulseAnim.setRepeatCount(ValueAnimator.INFINITE);
+    micPulseAnim.addUpdateListener(anim -> {
+      if (floatingMicBtn != null) {
+        float scale = (float) anim.getAnimatedValue();
+        floatingMicBtn.setScaleX(scale);
+        floatingMicBtn.setScaleY(scale);
+      }
+    });
+    micPulseAnim.start();
+  }
+
+  void stopMicPulseAnimation() {
+    if (micPulseAnim != null) {
+      micPulseAnim.cancel();
+      micPulseAnim = null;
+    }
+    if (floatingMicBtn != null) {
+      floatingMicBtn.setScaleX(1.0f);
+      floatingMicBtn.setScaleY(1.0f);
+      GradientDrawable bg = (GradientDrawable) floatingMicBtn.getBackground();
+      if (bg != null) bg.setColor(ACCENT_CYAN); // Reset to cyan
+    }
+  }
+
+  void startVoiceAssistantListening() {
+    if (isListening) {
+      stopVoiceAssistantListening();
+      hideVoiceOverlay();
+      return;
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO_PERMISSION);
+        return;
+      }
+    }
+
+    boolean available = SpeechRecognizer.isRecognitionAvailable(this);
+    if (!available) {
+      try {
+        Intent fallbackIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        fallbackIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        fallbackIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-JO");
+        fallbackIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-JO");
+        fallbackIntent.putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", new String[]{"ar-JO", "ar-SA", "ar-EG", "ar"});
+        fallbackIntent.putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, true);
+        fallbackIntent.putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_listening));
+        startActivityForResult(fallbackIntent, REQ_SPEECH_INPUT);
+      } catch (ActivityNotFoundException anf) {
+        showVoiceUnavailableDialog();
+      }
+      return;
+    }
+
+    showVoiceOverlay();
+    startMicPulseAnimation();
+
     try {
-      Intent i = new Intent(Intent.ACTION_VOICE_COMMAND);
+      if (speechRecognizer != null) {
+        try {
+          speechRecognizer.destroy();
+        } catch (Exception ignored) {}
+        speechRecognizer = null;
+      }
+
+      speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+      speechRecognizerIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+      speechRecognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+      speechRecognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-JO");
+      speechRecognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-JO");
+      speechRecognizerIntent.putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", new String[]{"ar-JO", "ar-SA", "ar-EG", "ar"});
+      speechRecognizerIntent.putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, true);
+      speechRecognizerIntent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+      speechRecognizerIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+      speechRecognizerIntent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+
+      speechRecognizer.setRecognitionListener(new RecognitionListener() {
+        @Override
+        public void onReadyForSpeech(Bundle params) {
+          isListening = true;
+          updateVoiceOverlayStatus(getString(R.string.voice_listening), null);
+        }
+
+        @Override
+        public void onBeginningOfSpeech() {
+          updateVoiceOverlayStatus(getString(R.string.voice_listening_hint), null);
+        }
+
+        @Override
+        public void onRmsChanged(float rmsdB) {}
+
+        @Override
+        public void onBufferReceived(byte[] buffer) {}
+
+        @Override
+        public void onEndOfSpeech() {
+          updateVoiceOverlayStatus("جاري المعالجة...", null);
+        }
+
+        @Override
+        public void onError(int error) {
+          isListening = false;
+          stopMicPulseAnimation();
+          String msg = getString(R.string.voice_no_match);
+          if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+            msg = "محرك الصوت مشغول، حاول ثانية";
+          }
+          updateVoiceOverlayStatus(msg, null);
+          ui.postDelayed(() -> hideVoiceOverlay(), 1600);
+        }
+
+        @Override
+        public void onResults(Bundle results) {
+          isListening = false;
+          stopMicPulseAnimation();
+          ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+          if (matches != null && !matches.isEmpty()) {
+            handleVoiceCommand(matches.get(0));
+          } else {
+            updateVoiceOverlayStatus(getString(R.string.voice_no_match), null);
+            ui.postDelayed(() -> hideVoiceOverlay(), 1600);
+          }
+        }
+
+        @Override
+        public void onPartialResults(Bundle partialResults) {
+          ArrayList<String> matches = partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+          if (matches != null && !matches.isEmpty()) {
+            updateVoiceOverlayLiveText(matches.get(0));
+          }
+        }
+
+        @Override
+        public void onEvent(int eventType, Bundle params) {}
+      });
+
+      speechRecognizer.startListening(speechRecognizerIntent);
+    } catch (Exception e) {
+      e.printStackTrace();
+      showVoiceUnavailableDialog();
+      hideVoiceOverlay();
+    }
+  }
+
+  void stopVoiceAssistantListening() {
+    isListening = false;
+    stopMicPulseAnimation();
+    if (speechRecognizer != null) {
+      try {
+        speechRecognizer.stopListening();
+        speechRecognizer.cancel();
+      } catch (Exception ignored) {}
+    }
+  }
+
+  void updateVoiceOverlayStatus(String status, String captured) {
+    if (tvVoiceStatus != null && status != null) {
+      tvVoiceStatus.setText(status);
+    }
+    if (tvVoiceCapturedText != null && captured != null) {
+      tvVoiceCapturedText.setText(captured);
+    }
+  }
+
+  void updateVoiceOverlayLiveText(String text) {
+    if (tvVoiceCapturedText != null && text != null) {
+      tvVoiceCapturedText.setText(text);
+    }
+  }
+
+  void updateVoiceActionFeedback(String feedback) {
+    if (tvVoiceActionFeedback != null) {
+      tvVoiceActionFeedback.setText(feedback);
+    }
+    if (ivVoiceIcon != null) {
+      GradientDrawable bg = (GradientDrawable) ivVoiceIcon.getBackground();
+      if (bg != null) bg.setColor(ACCENT_GREEN);
+    }
+  }
+
+  void showVoiceUnavailableDialog() {
+    new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+        .setTitle(R.string.voice_assistant)
+        .setMessage(R.string.voice_no_engine)
+        .setPositiveButton(R.string.close, null)
+        .show();
+  }
+
+  static String normalizeArabic(String text) {
+    if (text == null) return "";
+    String s = text.trim().toLowerCase(Locale.ROOT);
+    s = s.replaceAll("[\\u064B-\\u065F\\u0670]", ""); // remove tashkeel
+    s = s.replaceAll("[\\u0622\\u0623\\u0625\\u0671]", "\u0627"); // normalize alef
+    s = s.replaceAll("\u0626", "\u064A"); // yaa
+    s = s.replaceAll("\u0624", "\u0648"); // waw
+    s = s.replaceAll("\u0629", "\u0647"); // teh marbuta -> heh
+    s = s.replaceAll("\u0649", "\u064A"); // alef maksura -> yaa
+    return s.trim();
+  }
+
+  void handleVoiceCommand(String rawText) {
+    if (rawText == null || rawText.trim().isEmpty()) {
+      updateVoiceOverlayStatus(getString(R.string.voice_no_match), null);
+      ui.postDelayed(this::hideVoiceOverlay, 1600);
+      return;
+    }
+
+    String norm = normalizeArabic(rawText);
+    updateVoiceOverlayLiveText(rawText);
+
+    // 1. Navigation & Search ("وديني على...", "خذني على...", "الطريق الى...", "ابحث عن...", "انتقل الى...", "وجهني الى...", "روح على...")
+    String[] navPrefixes = {"وديني على", "وديني الى", "وديني ل", "خذني على", "خذني الى", "خذني ل",
+        "الطريق الى", "الطريق على", "ابحث عن", "انتقل الى", "وجهني الى", "روح على"};
+    for (String pfx : navPrefixes) {
+      String normPfx = normalizeArabic(pfx);
+      if (norm.startsWith(normPfx)) {
+        String dest = rawText.substring(Math.min(rawText.length(), pfx.length())).trim();
+        if (!dest.isEmpty()) {
+          openNavigation(dest);
+          updateVoiceActionFeedback("جاري الملاحة إلى: " + dest);
+          ui.postDelayed(this::hideVoiceOverlay, 2000);
+          return;
+        }
+      }
+    }
+
+    // 2. Air Conditioner (المكيف)
+    // Turn On
+    if (norm.contains("شغل المكيف") || norm.contains("افتح المكيف") || norm.contains("تشغيل المكيف")
+        || norm.contains("شغل التكييف") || norm.contains("شغل ac") || norm.contains("شغل مكيف")) {
+      if (!acPower) toggleAcPower();
+      updateVoiceActionFeedback("تم تشغيل المكيف");
+      ui.postDelayed(this::hideVoiceOverlay, 1500);
+      return;
+    }
+    // Turn Off
+    if (norm.contains("طفي المكيف") || norm.contains("اطفي المكيف") || norm.contains("اوقف المكيف")
+        || norm.contains("وقف المكيف") || norm.contains("سكر المكيف") || norm.contains("اغلق المكيف")
+        || norm.contains("طفي التكييف") || norm.contains("طفي ac") || norm.contains("طفي مكيف")) {
+      if (acPower) toggleAcPower();
+      updateVoiceActionFeedback("تم إيقاف المكيف");
+      ui.postDelayed(this::hideVoiceOverlay, 1500);
+      return;
+    }
+    // Raise Temp
+    if (norm.contains("ارفع الحراره") || norm.contains("علي الحراره") || norm.contains("زيد الحراره")
+        || norm.contains("دفي") || norm.contains("حراره اكثر") || norm.contains("ارفع التكييف")) {
+      adjustAcTemp(1.0f);
+      updateVoiceActionFeedback(String.format(Locale.US, "تم رفع الحرارة إلى %.1f°", acTemp));
+      ui.postDelayed(this::hideVoiceOverlay, 1500);
+      return;
+    }
+    // Lower Temp
+    if (norm.contains("نزل الحراره") || norm.contains("خفض الحراره") || norm.contains("وطي الحراره")
+        || norm.contains("قلل الحراره") || norm.contains("برد") || norm.contains("برد اكثر")) {
+      adjustAcTemp(-1.0f);
+      updateVoiceActionFeedback(String.format(Locale.US, "تم خفض الحرارة إلى %.1f°", acTemp));
+      ui.postDelayed(this::hideVoiceOverlay, 1500);
+      return;
+    }
+    // Raise Fan
+    if (norm.contains("زيد المروحه") || norm.contains("قوي المروحه") || norm.contains("علي المروحه")
+        || norm.contains("ارفع المروحه") || norm.contains("سرع المروحه") || norm.contains("مروحه اعلى")) {
+      adjustAcFan(1);
+      updateVoiceActionFeedback("تمت زيادة المروحة إلى " + acFan);
+      ui.postDelayed(this::hideVoiceOverlay, 1500);
+      return;
+    }
+    // Lower Fan
+    if (norm.contains("نقص المروحه") || norm.contains("خفف المروحه") || norm.contains("وطي المروحه")
+        || norm.contains("قلل المروحه") || norm.contains("هدي المروحه") || norm.contains("مروحه اقل")) {
+      adjustAcFan(-1);
+      updateVoiceActionFeedback("تم تخفيف المروحة إلى " + acFan);
+      ui.postDelayed(this::hideVoiceOverlay, 1500);
+      return;
+    }
+    // Open AC Screen
+    if (norm.contains("شاشه المكيف") || norm.contains("تطبيق المكيف") || norm.contains("اعدادات المكيف")
+        || norm.equals("المكيف") || norm.equals("مكيف")) {
+      openCarComponent("com.pateo.bjev.airconditioner",
+          "com.pateo.bjev.airconditioner.activity.AirconditionActivity",
+          getString(R.string.car_ac));
+      updateVoiceActionFeedback("جاري فتح شاشة المكيف");
+      ui.postDelayed(this::hideVoiceOverlay, 1200);
+      return;
+    }
+
+    // 3. Audio / Volume (الصوت)
+    // Raise Volume
+    if (norm.contains("ارفع الصوت") || norm.contains("علي الصوت") || norm.contains("زيد الصوت")
+        || norm.contains("قوي الصوت") || norm.contains("صوت اعلى")) {
+      am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI);
+      updateVolumeDisplay();
+      updateVoiceActionFeedback("تم رفع مستوى الصوت");
+      ui.postDelayed(this::hideVoiceOverlay, 1500);
+      return;
+    }
+    // Lower Volume
+    if (norm.contains("وطي الصوت") || norm.contains("نزل الصوت") || norm.contains("خفض الصوت")
+        || norm.contains("قلل الصوت") || norm.contains("خفف الصوت") || norm.contains("صوت اقل")) {
+      am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
+      updateVolumeDisplay();
+      updateVoiceActionFeedback("تم خفض مستوى الصوت");
+      ui.postDelayed(this::hideVoiceOverlay, 1500);
+      return;
+    }
+    // Mute Volume
+    if (norm.contains("اكتم الصوت") || norm.contains("كتم الصوت") || norm.contains("كتم")
+        || norm.contains("صامت") || norm.contains("سكات")) {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI);
+      } else {
+        am.setStreamMute(AudioManager.STREAM_MUSIC, true);
+      }
+      updateVolumeDisplay();
+      updateVoiceActionFeedback("تم كتم الصوت");
+      ui.postDelayed(this::hideVoiceOverlay, 1500);
+      return;
+    }
+
+    // 4. Music Playback (الموسيقى)
+    // Next track
+    if (norm.contains("التالي") || norm.contains("الاغنيه الجايه") || norm.contains("التراك الجاي")
+        || norm.contains("بعده") || norm.contains("اللي بعده") || norm.contains("نكست")) {
+      if (mediaCtl != null) mediaCtl.getTransportControls().skipToNext();
+      else sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT);
+      updateVoiceActionFeedback("الأغنية التالية ⏭");
+      ui.postDelayed(this::hideVoiceOverlay, 1500);
+      return;
+    }
+    // Previous track
+    if (norm.contains("السابق") || norm.contains("الاغنيه السابقه") || norm.contains("اللي قبله")
+        || norm.contains("رجع") || norm.contains("القبل")) {
+      if (mediaCtl != null) mediaCtl.getTransportControls().skipToPrevious();
+      else sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS);
+      updateVoiceActionFeedback("الأغنية السابقة ⏮");
+      ui.postDelayed(this::hideVoiceOverlay, 1500);
+      return;
+    }
+    // Play
+    if (norm.contains("شغل الاغاني") || norm.contains("شغل الموسيقى") || norm.contains("استئناف")
+        || norm.contains("شغل") || norm.contains("تشغيل") || norm.contains("كمل")) {
+      if (mediaCtl != null) mediaCtl.getTransportControls().play();
+      else sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY);
+      updateVoiceActionFeedback("تشغيل الموسيقى ▶");
+      ui.postDelayed(this::hideVoiceOverlay, 1500);
+      return;
+    }
+    // Pause / Stop
+    if (norm.contains("وقف الاغاني") || norm.contains("وقف الموسيقى") || norm.contains("ايقاف مؤقت")
+        || norm.contains("وقف") || norm.contains("ايقاف") || norm.contains("اسكت")) {
+      if (mediaCtl != null) mediaCtl.getTransportControls().pause();
+      else sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE);
+      updateVoiceActionFeedback("إيقاف الموسيقى ⏸");
+      ui.postDelayed(this::hideVoiceOverlay, 1500);
+      return;
+    }
+
+    // 5. Open Apps (فتح التطبيقات)
+    if (norm.contains("الاعدادات") || norm.contains("الضبط")) {
+      launchDockSlot(8);
+      updateVoiceActionFeedback("جاري فتح الإعدادات...");
+      ui.postDelayed(this::hideVoiceOverlay, 1200);
+      return;
+    }
+    if (norm.contains("الموسيقى") || norm.contains("الاغاني")) {
+      openMusicApp();
+      updateVoiceActionFeedback("جاري فتح الموسيقى...");
+      ui.postDelayed(this::hideVoiceOverlay, 1200);
+      return;
+    }
+    if (norm.contains("الخرائط") || norm.contains("الملاحه") || norm.contains("الجي بي اس")) {
+      launchDockSlot(3);
+      updateVoiceActionFeedback("جاري فتح الخرائط...");
+      ui.postDelayed(this::hideVoiceOverlay, 1200);
+      return;
+    }
+    if (norm.contains("يوتيوب")) {
+      openAppByPackageOrSearch("com.google.android.youtube", "يوتيوب");
+      updateVoiceActionFeedback("جاري فتح يوتيوب...");
+      ui.postDelayed(this::hideVoiceOverlay, 1200);
+      return;
+    }
+    if (norm.contains("اندرويد اوتو")) {
+      launchMirrorApp(0);
+      updateVoiceActionFeedback("جاري فتح Android Auto...");
+      ui.postDelayed(this::hideVoiceOverlay, 1200);
+      return;
+    }
+    if (norm.contains("كار بلاي") || norm.contains("ابل كار بلاي")) {
+      launchMirrorApp(1);
+      updateVoiceActionFeedback("جاري فتح Apple CarPlay...");
+      ui.postDelayed(this::hideVoiceOverlay, 1200);
+      return;
+    }
+    if (norm.contains("كار بيت") || norm.contains("كاربيت")) {
+      launchMirrorApp(2);
+      updateVoiceActionFeedback("جاري فتح CarbitLink...");
+      ui.postDelayed(this::hideVoiceOverlay, 1200);
+      return;
+    }
+    if (norm.contains("اللانشر الاصلي") || norm.contains("النظام الاصلي") || norm.contains("الشاشه الاصليه") || norm.contains("واجهه السياره")) {
+      launchOriginalLauncher();
+      updateVoiceActionFeedback("جاري فتح النظام الأصلي...");
+      ui.postDelayed(this::hideVoiceOverlay, 1200);
+      return;
+    }
+    if (norm.contains("التطبيقات") || norm.contains("البرامج")) {
+      showAppsDialog(0);
+      updateVoiceActionFeedback("عرض التطبيقات...");
+      ui.postDelayed(this::hideVoiceOverlay, 1200);
+      return;
+    }
+
+    // Default: If unrecognized command, do maps search
+    updateVoiceActionFeedback("جاري البحث: " + rawText);
+    ui.postDelayed(() -> {
+      hideVoiceOverlay();
+      openNavigation(rawText);
+    }, 1500);
+  }
+
+  void openNavigation(String query) {
+    try {
+      Uri uri = Uri.parse("google.navigation:q=" + Uri.encode(query));
+      Intent i = new Intent(Intent.ACTION_VIEW, uri);
       i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
       startActivity(i);
     } catch (Exception e1) {
       try {
-        Intent i2 = new Intent(RecognizerIntent.ACTION_WEB_SEARCH);
+        Uri geo = Uri.parse("geo:0,0?q=" + Uri.encode(query));
+        Intent i2 = new Intent(Intent.ACTION_VIEW, geo);
         i2.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(i2);
       } catch (Exception e2) {
-        try {
-          Intent i3 = new Intent("android.intent.action.VOICE_ASSIST");
-          i3.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-          startActivity(i3);
-        } catch (Exception e3) {
-          Toast.makeText(this, getString(R.string.car_app_not_found, getString(R.string.voice_assistant)), Toast.LENGTH_SHORT).show();
-        }
+        Toast.makeText(this, "تعذر فتح تطبيق الملاحة", Toast.LENGTH_SHORT).show();
       }
     }
+  }
+
+  void openAppByPackageOrSearch(String pkg, String label) {
+    if (openCarComponent(pkg, null, null)) return;
+    Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+    if (launch != null) {
+      launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      startActivity(launch);
+      return;
+    }
+    Toast.makeText(this, getString(R.string.car_app_not_found, label), Toast.LENGTH_SHORT).show();
   }
 
   void launchOriginalLauncher() {

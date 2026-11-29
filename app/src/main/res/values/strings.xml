@@ -169,5 +169,10 @@
   <string name="server_change">Change server…</string>
   <string name="server_title">Map server</string>
   <string name="server_help">Raster tile URL with {z}, {x} and {y}. Make sure its terms allow the use you make of it.</string>
-  <string name="server_invalid">Invalid URL: it must start with http(s):// and contain {z}, {x} and {y}</string>
+  <!-- voice assistant -->
+  <string name="voice_listening">Speak now…</string>
+  <string name="voice_listening_hint">Listening for voice commands…</string>
+  <string name="voice_no_engine">Please install Google Voice search service to enable voice commands.</string>
+  <string name="voice_need_permission">Please grant microphone permission to use voice commands.</string>
+  <string name="voice_no_match">Could not recognize speech, please try again.</string>
 </resources>

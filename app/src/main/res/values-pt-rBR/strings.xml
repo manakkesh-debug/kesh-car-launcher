@@ -167,4 +167,10 @@
   <string name="server_title">Servidor do mapa</string>
   <string name="server_help">Endereço de tiles raster com {z}, {x} e {y}. Confira se os termos do serviço permitem o uso que você faz.</string>
   <string name="server_invalid">Endereço inválido: precisa começar com http(s):// e ter {z}, {x} e {y}</string>
+  <!-- assistente de voz -->
+  <string name="voice_listening">Fale agora…</string>
+  <string name="voice_listening_hint">Ouvindo comandos de voz…</string>
+  <string name="voice_no_engine">Por favor, instale o serviço de voz do Google para ativar os comandos de voz.</string>
+  <string name="voice_need_permission">Por favor, conceda permissão de microfone para usar comandos de voz.</string>
+  <string name="voice_no_match">Não foi possível reconhecer a fala, tente novamente.</string>
 </resources>
